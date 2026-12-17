@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ratingColor, ratingDarkText } from "../lib/rating";
-import { roleOf, type PlayerMatch, type Position } from "../lib/types";
+import { efhubLink } from "../lib/efhub";
+import { roleOf, type PlayerCard, type PlayerMatch, type Position } from "../lib/types";
 import { Icon } from "./icons";
 
 export function RatingBadge({ value, size = "md" }: { value: number; size?: "sm" | "md" | "lg" }) {
@@ -66,6 +67,44 @@ export function TurfLines() {
         <rect x="528" y="64" width="64" height="112" />
       </g>
     </svg>
+  );
+}
+
+/** Card types that get their own marker colour on a card tile. */
+const TYPE_KEY: Record<string, string> = { Epic: "epic", "Big Time": "bigtime", "Show Time": "showtime", POTW: "potw", Highlight: "highlight", Legend: "epic" };
+
+/** A Dream Team card: OVR, position, name, playstyle and level. */
+export function CardTile({ card, form, children, compact = false }: {
+  card: PlayerCard; form?: number | null; children?: ReactNode; compact?: boolean;
+}) {
+  const type = card.cardType && card.cardType !== "Standard" ? card.cardType : "";
+  const lv = card.level && card.maxLevel ? Math.min(1, card.level / card.maxLevel) : null;
+  return (
+    <article className={`pcard${compact ? " compact" : ""}`} data-type={TYPE_KEY[type] ?? (type ? "other" : undefined)}>
+      <div className="pcard-top">
+        <b className="pcard-ovr num">{card.overall || "–"}</b>
+        <Pos p={card.position} />
+        {form ? <span className="pcard-form"><RatingBadge value={Math.round(form * 10) / 10} size="sm" /></span> : null}
+      </div>
+      <a className="pcard-name" href={`#/player/${encodeURIComponent(card.name)}`}>{card.name}</a>
+      <span className="pcard-meta">{card.playstyle || card.club || "Playstyle not set"}</span>
+      {lv !== null && (
+        <span className="pcard-level" title={`Level ${card.level} of ${card.maxLevel}`}>
+          <span className="pcard-level-bar"><span style={{ width: `${lv * 100}%` }} /></span>
+          <span className="num">Lv {card.level}/{card.maxLevel}</span>
+        </span>
+      )}
+      <div className="pcard-foot">
+        {type ? <span className="pcard-type">{type}</span> : <span className="pcard-type quiet">Standard</span>}
+        <span className="pcard-actions">
+          <a className="icon-btn sm" href={efhubLink(card.name, card.efhubUrl)} target="_blank" rel="noopener noreferrer"
+            aria-label={`${card.name} on efHub (opens in a new tab)`} title={card.efhubUrl ? "Open card on efHub" : "Search on efHub"}>
+            <Icon name="external" size={16} />
+          </a>
+          {children}
+        </span>
+      </div>
+    </article>
   );
 }
 

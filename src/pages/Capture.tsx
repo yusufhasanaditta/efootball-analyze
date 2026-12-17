@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { AutoCaptureCard } from "../components/AutoCapture";
 import { Icon } from "../components/icons";
+import { isNativeApp } from "../lib/native";
 import { Pos } from "../components/ui";
 import { StillDetector, signature } from "../lib/autoGrab";
 import { draftFromExtraction, emptyDraft } from "../lib/buildMatch";
 import { DEFAULT_RECT, findDots, isGameplay, readRect, sampleColor, toHex, type RadarCalib, type RGB } from "../lib/radar";
 import { frameToCanvas, loadVideo, releaseVideo, scanVideo, seek } from "../lib/videoScan";
-import { actions, allPlayers, getState, uid, useStore } from "../lib/store";
-import type { Movement, Position } from "../lib/types";
+import { FORMATION_NAMES } from "../lib/dreamteam";
+import { actions, allManagers, allPlayers, getState, uid, useStore } from "../lib/store";
+import type { Manager, Movement, Position, TeamPlaystyle } from "../lib/types";
 import { extractMatch, extractSquad, toImageInput, type ImageInput, type SquadExtraction } from "../lib/vision";
 
 type Mode = "match" | "squad";
@@ -19,7 +22,9 @@ const SAMPLE_MS = 600;
 export default function Capture() {
   const { apiKey, profile } = useStore();
   const nav = useNavigate();
-  const [mode, setMode] = useState<Mode>("match");
+  const [params, setParams] = useSearchParams();
+  const mode: Mode = params.get("mode") === "squad" ? "squad" : "match";
+  const setMode = (m: Mode) => setParams(m === "squad" ? { mode: "squad" } : {}, { replace: true });
   const [shots, setShots] = useState<Shot[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -170,22 +175,47 @@ export default function Capture() {
 
   function importSquad() {
     if (!squad) return;
-    const known = allPlayers(getState());
+    const st = getState();
+    const known = allPlayers(st);
     const ids: string[] = [];
     for (const p of squad.players) {
       const hit = known.find((k) => k.name.toLowerCase() === p.name.toLowerCase() && k.position === p.position);
-      if (hit && !hit.custom) { ids.push(hit.id); continue; }
-      const id = hit?.id ?? uid("card");
-      actions.savePlayer({
-        id, name: p.name, position: p.position as Position, overall: p.overall ?? 0,
-        cardType: p.cardType ?? undefined,
-      });
-      ids.push(id);
+      // Keep the screen's details; anything the screen did not show stays as it was.
+      const card = {
+        ...(hit ?? {}),
+        id: hit?.id ?? uid("card"), name: hit?.name ?? p.name, position: p.position as Position,
+        overall: p.overall ?? hit?.overall ?? 0,
+        cardType: p.cardType ?? hit?.cardType, playstyle: p.playstyle ?? hit?.playstyle,
+        level: p.level ?? hit?.level, maxLevel: p.maxLevel ?? hit?.maxLevel,
+        skills: p.skills.length ? p.skills : hit?.skills,
+      };
+      const changed = !hit || (["overall", "cardType", "playstyle", "level", "maxLevel"] as const).some((k) => card[k] !== hit[k]) || card.skills !== hit.skills;
+      if (changed) actions.savePlayer(card);
+      ids.push(card.id);
     }
     const cur = getState().profile;
+    let managerId = cur.managerId;
+    if (squad.managerName) {
+      const name = squad.managerName.trim().toLowerCase();
+      const found = allManagers(st).find((m) => m.name.toLowerCase() === name);
+      const proficiency = Object.fromEntries(squad.managerProficiency.map((x) => [x.playstyle, Math.round(x.value)])) as Partial<Record<TeamPlaystyle, number>>;
+      const hasProf = squad.managerProficiency.length > 0;
+      const best = hasProf ? [...squad.managerProficiency].sort((a, b) => b.value - a.value)[0].playstyle : undefined;
+      if (!found || hasProf) {
+        const m: Manager = {
+          ...(found ?? { id: uid("mgr"), name: squad.managerName.trim(), playstyle: best ?? "" }),
+          ...(hasProf ? { proficiency: { ...found?.proficiency, ...proficiency } } : {}),
+          ...(squad.formation ? { formation: squad.formation } : {}),
+        };
+        actions.saveManager(m);
+        managerId = m.id;
+      } else managerId = found.id;
+    }
     actions.setProfile({
       ...cur,
       teamName: squad.teamName || cur.teamName,
+      managerId,
+      formation: squad.formation && FORMATION_NAMES.includes(squad.formation) ? squad.formation : cur.formation,
       squad: Array.from(new Set([...cur.squad, ...ids])),
     });
     nav("/squad");
@@ -209,6 +239,8 @@ export default function Capture() {
           <span>Reading screenshots needs your Anthropic API key. <Link to="/settings">Add it in Settings</Link>, or <Link to="/match/new">enter a match by hand</Link>.</span>
         </p>
       )}
+
+      {mode === "match" && <AutoCaptureCard />}
 
       <div className="two-col">
         <div className="stack">
@@ -351,13 +383,14 @@ export default function Capture() {
             <section className="panel">
               <div className="panel-h">
                 <h2>Found {squad.players.length} players{squad.teamName ? ` · ${squad.teamName}` : ""}</h2>
+                {(squad.managerName || squad.formation) && <span className="muted small">{[squad.managerName, squad.formation].filter(Boolean).join(" · ")}</span>}
                 <button className="btn sm primary" onClick={importSquad}>Add to my squad</button>
               </div>
               <ul className="mini">
                 {squad.players.map((p, i) => (
                   <li key={i} className="mini-row">
                     <Pos p={p.position as Position} />
-                    <span className="grow"><b>{p.name}</b><small>{[p.overall ? `${p.overall} OVR` : "", p.cardType].filter(Boolean).join(" · ")}</small></span>
+                    <span className="grow"><b>{p.name}</b><small>{[p.overall ? `${p.overall} OVR` : "", p.playstyle, p.level && p.maxLevel ? `Lv ${p.level}/${p.maxLevel}` : "", p.cardType].filter(Boolean).join(" · ")}</small></span>
                   </li>
                 ))}
               </ul>
@@ -365,7 +398,17 @@ export default function Capture() {
           )}
         </div>
 
-        <aside className="panel">
+        <aside className="stack">
+          {!isNativeApp() && (
+            <section className="panel">
+              <div className="panel-h"><h3>Android app</h3><Icon name="phone" size={18} /></div>
+              <div className="panel-b small">
+                <p>The Android app captures stats screens by itself while you play, and fills your dashboard when you open it.</p>
+                <Link className="btn sm" to="/settings#android"><Icon name="download" size={16} />Get the app</Link>
+              </div>
+            </section>
+          )}
+        <section className="panel">
           <div className="panel-h"><h3>How it works</h3></div>
           <div className="panel-b small">
             {mode === "match" ? (
@@ -377,15 +420,16 @@ export default function Capture() {
               </ol>
             ) : (
               <ol className="steps">
-                <li>Open <b>Game Plan</b> or your <b>player list</b>.</li>
-                <li>Scroll page by page. Each settled page is grabbed.</li>
-                <li>Press <b>Analyze squad</b> to import the players.</li>
+                <li>Open <b>Game Plan</b>. Screenshot the pitch view, the manager card (it shows playstyle proficiency) and each page of your player list.</li>
+                <li>Upload them here, up to {MAX_SHOTS}.</li>
+                <li>Press <b>Analyze squad</b>. Formation, manager and each card's playstyle and level go to <b>My Squad</b>.</li>
               </ol>
             )}
             <p className="muted" style={{ marginTop: ".75rem" }}>
               Scanning can also catch menus or pause screens. Remove those before analyzing to save cost. The radar shows dots without names, so movement is tracked per team.
             </p>
           </div>
+        </section>
         </aside>
       </div>
     </div>

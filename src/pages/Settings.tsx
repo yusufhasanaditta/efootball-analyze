@@ -1,7 +1,55 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { getConfig, saveConfig, signIn, signOut, syncNow, useCloud } from "../lib/cloud";
+import { isNativeApp } from "../lib/native";
 import { actions, useStore } from "../lib/store";
+
+const RELEASES = "https://github.com/yusufhasanaditta/efootball-analyze/releases/latest";
+
+/** The phone apps: Android auto-capture now, iPhone later. */
+function AppSection() {
+  const native = isNativeApp();
+  return (
+    <section className="panel" id="android">
+      <div className="panel-h"><h2><Icon name="phone" size={18} /> Phone app</h2>{native && <span className="chip blue">Installed</span>}</div>
+      <div className="panel-b stack">
+        <div className="app-row">
+          <span className="app-mark" aria-hidden="true"><Icon name="record" size={20} /></span>
+          <div className="grow">
+            <b>Android: automatic capture</b>
+            <p className="muted small">
+              Start capture in the app, switch to eFootball and play. The app watches the screen in the background and keeps each
+              stats, ratings or squad page when it settles. Next time you open the dashboard, it reads them into matches.
+              Frames stay on the phone until they are read, and only those frames go to the Anthropic API.
+            </p>
+          </div>
+        </div>
+        {!native && (
+          <ol className="steps small">
+            <li>Download <b>eFScore.apk</b> from the latest release on your Android phone.</li>
+            <li>Open it and allow installs from your browser when Android asks.</li>
+            <li>Open eFScore, add your API key here, then tap <b>Start capture</b> on the dashboard.</li>
+          </ol>
+        )}
+        {!native && <div><a className="btn primary" href={RELEASES} target="_blank" rel="noopener noreferrer"><Icon name="download" size={16} />Download for Android</a></div>}
+        <p className="muted small">
+          If eFootball blocks screen capture on your phone, frames come out black and the app tells you. The screen recorder upload on Capture still works.
+        </p>
+        <div className="app-row">
+          <span className="app-mark quiet" aria-hidden="true"><Icon name="phone" size={20} /></span>
+          <div className="grow">
+            <b>iPhone: planned</b>
+            <p className="muted small">
+              iOS lets apps see other apps only through a screen broadcast (ReplayKit), which needs a native iPhone build and an Apple developer account.
+              Until then, use the iPhone screen recorder and upload the video on Capture.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function CloudSection() {
   const c = useCloud();
@@ -88,6 +136,8 @@ export default function Settings() {
   const { apiKey, theme } = useStore();
   const [key, setKey] = useState(apiKey);
   const [msg, setMsg] = useState("");
+  const { hash } = useLocation();
+  useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }); }, [hash]);
 
   function download() {
     const blob = new Blob([actions.exportAll()], { type: "application/json" });
@@ -110,9 +160,10 @@ export default function Settings() {
 
   return (
     <div className="page">
-      <h1>Settings</h1>
+      <div className="page-head"><div><h1>Settings</h1><p className="muted small">Phone app, screen reading, sync and backups</p></div></div>
       <div className="two-col">
         <div className="stack">
+          <AppSection />
           <CloudSection />
 
           <section className="panel">

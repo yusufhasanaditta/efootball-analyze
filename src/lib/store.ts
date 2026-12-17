@@ -89,9 +89,14 @@ export function onDataChange(l: () => void) {
 export const allPlayers = (s: State): PlayerCard[] => {
   const seen = new Set(s.players.map((p) => p.id));
   const community = s.community.filter((c) => !seen.has(c.id));
-  return [...s.players, ...community, ...SEED_PLAYERS];
+  // A user copy of a seed card (same id, e.g. after editing its level) replaces it.
+  return [...s.players, ...community, ...SEED_PLAYERS.filter((c) => !seen.has(c.id))];
 };
-export const allManagers = (s: State) => [...s.managers, ...SEED_MANAGERS];
+/** User managers first; a user copy of a seed manager (same id) replaces it. */
+export const allManagers = (s: State) => {
+  const mine = new Set(s.managers.map((m) => m.id));
+  return [...s.managers, ...SEED_MANAGERS.filter((m) => !mine.has(m.id))];
+};
 
 export const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const now = () => new Date().toISOString();

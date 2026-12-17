@@ -3,7 +3,7 @@ import { Icon } from "../components/icons";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { draftFromMatch, emptyDraft, finalizeDraft, type Draft, type DraftPlayer } from "../lib/buildMatch";
 import { actions, allPlayers, getState, uid, useStore } from "../lib/store";
-import { POSITIONS, PLAYER_STAT_LABELS, TEAM_STAT_LABELS, type MatchEvent, type PlayerStats, type Position, type TeamStats } from "../lib/types";
+import { MATCH_MODES, POSITIONS, PLAYER_STAT_LABELS, type MatchMode, TEAM_STAT_LABELS, type MatchEvent, type PlayerStats, type Position, type TeamStats } from "../lib/types";
 
 const n = (v: string) => (v === "" ? 0 : Number(v));
 
@@ -65,6 +65,12 @@ export default function MatchEditor() {
       <section className="panel">
       <div className="panel-h"><h2>Match</h2></div>
       <div className="panel-b form-grid">
+        <label className="field">Mode
+          <select value={d.mode ?? ""} onChange={(e) => up({ mode: (e.target.value || undefined) as MatchMode | undefined })}>
+            <option value="">Not set</option>
+            {MATCH_MODES.map((m) => <option key={m}>{m}</option>)}
+          </select>
+        </label>
         <label className="field">Competition<input value={d.competition} onChange={(e) => up({ competition: e.target.value })} /></label>
         <label className="field">Date<input type="datetime-local" value={toLocalInput(d.date)} onChange={(e) => {
           const t = new Date(e.target.value);
