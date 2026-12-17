@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "../components/icons";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { draftFromMatch, emptyDraft, finalizeDraft, type Draft, type DraftPlayer } from "../lib/buildMatch";
 import { actions, allPlayers, getState, uid, useStore } from "../lib/store";
@@ -54,31 +55,39 @@ export default function MatchEditor() {
 
   return (
     <div className="page">
-      <h1>{existing ? "Edit match" : d.source === "vision" ? "Check what was read" : "New match"}</h1>
-      {d.source === "vision" && <p className="muted">Read from your screenshots. Fix anything wrong before saving.</p>}
+      <div className="page-head">
+        <div>
+          <h1>{existing ? "Edit match" : d.source === "vision" ? "Check what was read" : "New match"}</h1>
+          {d.source === "vision" && <p className="muted small">Read from your screenshots. Fix anything wrong before saving.</p>}
+        </div>
+      </div>
 
-      <section className="card form-grid">
-        <label>Competition<input value={d.competition} onChange={(e) => up({ competition: e.target.value })} /></label>
-        <label>Date<input type="datetime-local" value={toLocalInput(d.date)} onChange={(e) => {
+      <section className="panel">
+      <div className="panel-h"><h2>Match</h2></div>
+      <div className="panel-b form-grid">
+        <label className="field">Competition<input value={d.competition} onChange={(e) => up({ competition: e.target.value })} /></label>
+        <label className="field">Date<input type="datetime-local" value={toLocalInput(d.date)} onChange={(e) => {
           const t = new Date(e.target.value);
           if (!Number.isNaN(t.getTime())) up({ date: t.toISOString() });
         }} /></label>
-        <label>My team is
+        <label className="field">My team is
           <select value={d.userSide} onChange={(e) => up({ userSide: e.target.value as "home" | "away" })}>
             <option value="home">Home</option><option value="away">Away</option>
           </select>
         </label>
+      </div>
       </section>
 
-      <section className="card">
+      <section className="panel">
+        <div className="panel-h"><h2>Score and team stats</h2></div>
+        <div className="panel-b stack">
         <div className="score-edit">
-          <input aria-label="Home team" value={d.home.name} onChange={(e) => up({ home: { ...d.home, name: e.target.value } })} />
-          <input aria-label="Home score" type="number" min={0} className="num" value={d.home.score} onChange={(e) => up({ home: { ...d.home, score: n(e.target.value) } })} />
+          <input aria-label="Home team" className="team" value={d.home.name} onChange={(e) => up({ home: { ...d.home, name: e.target.value } })} />
+          <input aria-label="Home score" type="number" min={0} className="n" value={d.home.score} onChange={(e) => up({ home: { ...d.home, score: n(e.target.value) } })} />
           <span>-</span>
-          <input aria-label="Away score" type="number" min={0} className="num" value={d.away.score} onChange={(e) => up({ away: { ...d.away, score: n(e.target.value) } })} />
-          <input aria-label="Away team" value={d.away.name} onChange={(e) => up({ away: { ...d.away, name: e.target.value } })} />
+          <input aria-label="Away score" type="number" min={0} className="n" value={d.away.score} onChange={(e) => up({ away: { ...d.away, score: n(e.target.value) } })} />
+          <input aria-label="Away team" className="team" value={d.away.name} onChange={(e) => up({ away: { ...d.away, name: e.target.value } })} />
         </div>
-        <h3>Team stats</h3>
         <div className="stat-edit">
           {(Object.keys(TEAM_STAT_LABELS) as (keyof TeamStats)[]).map((k) => (
             <div key={k} className="stat-edit-row">
@@ -88,40 +97,41 @@ export default function MatchEditor() {
             </div>
           ))}
         </div>
+        </div>
       </section>
 
-      <section className="card">
-        <div className="row-between">
-          <h3>Players ({d.players.length})</h3>
+      <section className="panel">
+        <div className="panel-h">
+          <h2>Players <span className="chip">{d.players.length}</span></h2>
           <div className="row">
-            <button className="btn" onClick={addSquad}>+ My squad</button>
-            <button className="btn" onClick={() => up({ players: [...d.players, { name: "", position: "CMF", side: d.userSide, minutes: 90, goals: 0, assists: 0, gameRating: null, known: {}, yellow: false, red: false }] })}>+ Player</button>
+            <button className="btn sm" onClick={addSquad}><Icon name="squad" size={16} />Add my squad</button>
+            <button className="btn sm" onClick={() => up({ players: [...d.players, { name: "", position: "CMF", side: d.userSide, minutes: 90, goals: 0, assists: 0, gameRating: null, known: {}, yellow: false, red: false }] })}><Icon name="plus" size={16} />Player</button>
           </div>
         </div>
-        <p className="muted small">Leave per-player stats empty to estimate them from team totals.</p>
+        <p className="muted small" style={{ padding: ".75rem 1rem 0" }}>Leave per-player stats empty to estimate them from team totals.</p>
         <datalist id="player-names">{allPlayers(store).map((c) => <option key={c.id} value={c.name} />)}</datalist>
-        <div className="table-wrap">
+        <div className="table-wrap panel-b">
           <table className="edit-table">
             <thead>
               <tr>
                 <th>Side</th><th>Name</th><th>Pos</th><th>Min</th><th>G</th><th>A</th><th>Game rating</th>
                 {(Object.keys(PLAYER_STAT_LABELS) as (keyof PlayerStats)[]).map((k) => <th key={k} title={PLAYER_STAT_LABELS[k]}>{PLAYER_STAT_LABELS[k]}</th>)}
-                <th>🟨</th><th>🟥</th><th />
+                <th>Yellow</th><th>Red</th><th><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
             <tbody>
               {d.players.map((p, i) => (
                 <tr key={i}>
-                  <td><select value={p.side} onChange={(e) => setPlayer(i, { side: e.target.value as "home" | "away" })}><option value="home">H</option><option value="away">A</option></select></td>
-                  <td><input list="player-names" value={p.name} onChange={(e) => setPlayer(i, { name: e.target.value })} /></td>
-                  <td><select value={p.position} onChange={(e) => setPlayer(i, { position: e.target.value as Position })}>{POSITIONS.map((x) => <option key={x}>{x}</option>)}</select></td>
-                  <td><input type="number" className="num" value={p.minutes} onChange={(e) => setPlayer(i, { minutes: n(e.target.value) })} /></td>
-                  <td><input type="number" className="num" value={p.goals} onChange={(e) => setPlayer(i, { goals: n(e.target.value) })} /></td>
-                  <td><input type="number" className="num" value={p.assists} onChange={(e) => setPlayer(i, { assists: n(e.target.value) })} /></td>
-                  <td><input type="number" step="0.1" className="num" value={p.gameRating ?? ""} onChange={(e) => setPlayer(i, { gameRating: e.target.value === "" ? null : Number(e.target.value) })} /></td>
+                  <td><select aria-label="Side" value={p.side} onChange={(e) => setPlayer(i, { side: e.target.value as "home" | "away" })}><option value="home">H</option><option value="away">A</option></select></td>
+                  <td><input list="player-names" aria-label="Player name" value={p.name} onChange={(e) => setPlayer(i, { name: e.target.value })} /></td>
+                  <td><select aria-label="Position" value={p.position} onChange={(e) => setPlayer(i, { position: e.target.value as Position })}>{POSITIONS.map((x) => <option key={x}>{x}</option>)}</select></td>
+                  <td><input type="number" className="n" value={p.minutes} onChange={(e) => setPlayer(i, { minutes: n(e.target.value) })} /></td>
+                  <td><input type="number" className="n" value={p.goals} onChange={(e) => setPlayer(i, { goals: n(e.target.value) })} /></td>
+                  <td><input type="number" className="n" value={p.assists} onChange={(e) => setPlayer(i, { assists: n(e.target.value) })} /></td>
+                  <td><input type="number" step="0.1" className="n" value={p.gameRating ?? ""} onChange={(e) => setPlayer(i, { gameRating: e.target.value === "" ? null : Number(e.target.value) })} /></td>
                   {(Object.keys(PLAYER_STAT_LABELS) as (keyof PlayerStats)[]).map((k) => (
                     <td key={k}>
-                      <input type="number" className="num" placeholder="est" value={p.known[k] ?? ""}
+                      <input type="number" className="n" placeholder="est" value={p.known[k] ?? ""}
                         onChange={(e) => {
                           const known = { ...p.known };
                           if (e.target.value === "") delete known[k]; else known[k] = Number(e.target.value);
@@ -129,9 +139,9 @@ export default function MatchEditor() {
                         }} />
                     </td>
                   ))}
-                  <td><input type="checkbox" checked={p.yellow} onChange={(e) => setPlayer(i, { yellow: e.target.checked })} /></td>
-                  <td><input type="checkbox" checked={p.red} onChange={(e) => setPlayer(i, { red: e.target.checked })} /></td>
-                  <td><button className="icon-btn" aria-label="Remove player" onClick={() => up({ players: d.players.filter((_, j) => j !== i) })}>×</button></td>
+                  <td><input type="checkbox" aria-label="Yellow card" checked={p.yellow} onChange={(e) => setPlayer(i, { yellow: e.target.checked })} /></td>
+                  <td><input type="checkbox" aria-label="Red card" checked={p.red} onChange={(e) => setPlayer(i, { red: e.target.checked })} /></td>
+                  <td><button className="icon-btn danger" aria-label="Remove player" onClick={() => up({ players: d.players.filter((_, j) => j !== i) })}><Icon name="close" size={18} /></button></td>
                 </tr>
               ))}
             </tbody>
@@ -139,26 +149,29 @@ export default function MatchEditor() {
         </div>
       </section>
 
-      <section className="card">
-        <div className="row-between">
-          <h3>Events</h3>
-          <button className="btn" onClick={() => up({ events: [...d.events, { minute: 0, type: "goal", side: d.userSide, player: "" }] })}>+ Event</button>
+      <section className="panel">
+        <div className="panel-h">
+          <h2>Events</h2>
+          <button className="btn sm" onClick={() => up({ events: [...d.events, { minute: 0, type: "goal", side: d.userSide, player: "" }] })}><Icon name="plus" size={16} />Event</button>
         </div>
+        <div className="panel-b">
+        {d.events.length === 0 && <p className="muted small">No goals or cards added.</p>}
         {d.events.map((e, i) => (
           <div key={i} className="event-edit">
-            <input type="number" className="num" aria-label="Minute" value={e.minute} onChange={(x) => setEvent(i, { minute: n(x.target.value) })} />
-            <select value={e.type} onChange={(x) => setEvent(i, { type: x.target.value as MatchEvent["type"] })}>
+            <input type="number" className="n" aria-label="Minute" value={e.minute} onChange={(x) => setEvent(i, { minute: n(x.target.value) })} />
+            <select aria-label="Event type" value={e.type} onChange={(x) => setEvent(i, { type: x.target.value as MatchEvent["type"] })}>
               <option value="goal">Goal</option><option value="own_goal">Own goal</option><option value="yellow">Yellow</option><option value="red">Red</option>
             </select>
-            <select value={e.side} onChange={(x) => setEvent(i, { side: x.target.value as "home" | "away" })}><option value="home">Home</option><option value="away">Away</option></select>
-            <input list="player-names" placeholder="Player" value={e.player} onChange={(x) => setEvent(i, { player: x.target.value })} />
-            <input list="player-names" placeholder="Assist" value={e.assist ?? ""} onChange={(x) => setEvent(i, { assist: x.target.value || undefined })} />
-            <button className="icon-btn" aria-label="Remove event" onClick={() => up({ events: d.events.filter((_, j) => j !== i) })}>×</button>
+            <select aria-label="Team" value={e.side} onChange={(x) => setEvent(i, { side: x.target.value as "home" | "away" })}><option value="home">Home</option><option value="away">Away</option></select>
+            <input list="player-names" aria-label="Player" placeholder="Player" value={e.player} onChange={(x) => setEvent(i, { player: x.target.value })} />
+            <input list="player-names" aria-label="Assist" placeholder="Assist" value={e.assist ?? ""} onChange={(x) => setEvent(i, { assist: x.target.value || undefined })} />
+            <button className="icon-btn danger" aria-label="Remove event" onClick={() => up({ events: d.events.filter((_, j) => j !== i) })}><Icon name="close" size={18} /></button>
           </div>
         ))}
+        </div>
       </section>
 
-      <div className="row">
+      <div className="sticky-actions panel">
         <button className="btn primary" onClick={save} disabled={d.players.some((p) => !p.name.trim())}>Save match</button>
         <button className="btn" onClick={() => nav(-1)}>Cancel</button>
       </div>

@@ -26,6 +26,8 @@ export interface PlayerCard {
   nationality?: string;
   cardType?: string; // Standard, Epic, Highlight, Show Time...
   custom?: boolean;
+  community?: boolean; // shared by another user via cloud
+  updatedAt?: string;
 }
 
 export interface Manager {
@@ -34,6 +36,7 @@ export interface Manager {
   playstyle: string;
   formation?: string;
   custom?: boolean;
+  updatedAt?: string;
 }
 
 export interface Profile {
@@ -41,6 +44,7 @@ export interface Profile {
   teamName: string;
   managerId?: string;
   squad: string[]; // PlayerCard ids
+  updatedAt?: string;
 }
 
 export interface TeamStats {
@@ -134,6 +138,7 @@ export interface Match {
   players: PlayerMatch[];
   events: MatchEvent[];
   source: "vision" | "manual" | "demo";
+  updatedAt?: string;
 }
 
 export const emptyTeamStats = (): TeamStats => ({

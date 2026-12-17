@@ -1,55 +1,61 @@
-import type { Manager, PlayerCard, Position } from "../lib/types";
+import type { Manager, PlayerCard } from "../lib/types";
+import { PLAYER_ROWS } from "./players";
 
 /**
- * Starter database. Overall values are approximate starting points, not
- * official card data: users edit them or add their own cards.
+ * Starter database built from src/data/players.ts. Overall values are
+ * approximate starting points, not official card data.
  */
-const P = (name: string, position: Position, overall: number, club: string, nationality: string): PlayerCard => ({
-  id: "seed_" + name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_"),
-  name, position, overall, club, nationality, cardType: "Standard",
+const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+export const SEED_PLAYERS: PlayerCard[] = (() => {
+  const seen = new Set<string>();
+  const out: PlayerCard[] = [];
+  for (const [name, position, overall, club, nationality] of PLAYER_ROWS) {
+    let id = "seed_" + slug(name);
+    // Same name at two clubs (e.g. two "Luis Suarez"): keep both, disambiguate id.
+    if (seen.has(id)) id += "_" + slug(club);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name, position, overall, club, nationality, cardType: "Standard" });
+  }
+  return out;
+})();
+
+const M = (name: string, playstyle: string, formation: string): Manager => ({
+  id: "seed_m_" + slug(name), name, playstyle, formation,
 });
 
-export const SEED_PLAYERS: PlayerCard[] = [
-  P("Thibaut Courtois", "GK", 89, "Real Madrid", "Belgium"),
-  P("Alisson", "GK", 88, "Liverpool", "Brazil"),
-  P("Gianluigi Donnarumma", "GK", 87, "Manchester City", "Italy"),
-  P("Virgil van Dijk", "CB", 89, "Liverpool", "Netherlands"),
-  P("William Saliba", "CB", 88, "Arsenal", "France"),
-  P("Ruben Dias", "CB", 88, "Manchester City", "Portugal"),
-  P("Antonio Rudiger", "CB", 87, "Real Madrid", "Germany"),
-  P("Achraf Hakimi", "RB", 88, "Paris Saint-Germain", "Morocco"),
-  P("Trent Alexander-Arnold", "RB", 87, "Real Madrid", "England"),
-  P("Alphonso Davies", "LB", 86, "Bayern Munchen", "Canada"),
-  P("Nuno Mendes", "LB", 87, "Paris Saint-Germain", "Portugal"),
-  P("Rodri", "DMF", 90, "Manchester City", "Spain"),
-  P("Declan Rice", "DMF", 88, "Arsenal", "England"),
-  P("Pedri", "CMF", 89, "FC Barcelona", "Spain"),
-  P("Federico Valverde", "CMF", 88, "Real Madrid", "Uruguay"),
-  P("Vitinha", "CMF", 88, "Paris Saint-Germain", "Portugal"),
-  P("Kevin De Bruyne", "CMF", 87, "Napoli", "Belgium"),
-  P("Jude Bellingham", "AMF", 89, "Real Madrid", "England"),
-  P("Martin Odegaard", "AMF", 88, "Arsenal", "Norway"),
-  P("Jamal Musiala", "AMF", 88, "Bayern Munchen", "Germany"),
-  P("Bruno Fernandes", "AMF", 87, "Manchester United", "Portugal"),
-  P("Vinicius Junior", "LWF", 90, "Real Madrid", "Brazil"),
-  P("Raphinha", "LWF", 88, "FC Barcelona", "Brazil"),
-  P("Khvicha Kvaratskhelia", "LWF", 87, "Paris Saint-Germain", "Georgia"),
-  P("Mohamed Salah", "RWF", 90, "Liverpool", "Egypt"),
-  P("Lamine Yamal", "RWF", 89, "FC Barcelona", "Spain"),
-  P("Bukayo Saka", "RWF", 88, "Arsenal", "England"),
-  P("Ousmane Dembele", "RWF", 89, "Paris Saint-Germain", "France"),
-  P("Kylian Mbappe", "CF", 91, "Real Madrid", "France"),
-  P("Erling Haaland", "CF", 91, "Manchester City", "Norway"),
-  P("Harry Kane", "CF", 90, "Bayern Munchen", "England"),
-  P("Robert Lewandowski", "CF", 87, "FC Barcelona", "Poland"),
-  P("Lautaro Martinez", "CF", 88, "Inter", "Argentina"),
-  P("Lionel Messi", "SS", 88, "Inter Miami", "Argentina"),
-];
-
+/** Approximate playstyle and formation for each coach, as starting points. */
 export const SEED_MANAGERS: Manager[] = [
-  { id: "seed_m_quick", name: "Quick Counter coach", playstyle: "Quick Counter", formation: "4-3-3" },
-  { id: "seed_m_possession", name: "Possession Game coach", playstyle: "Possession Game", formation: "4-2-1-3" },
-  { id: "seed_m_lbc", name: "Long Ball Counter coach", playstyle: "Long Ball Counter", formation: "4-4-2" },
-  { id: "seed_m_wide", name: "Out Wide coach", playstyle: "Out Wide", formation: "4-1-2-3" },
-  { id: "seed_m_long", name: "Long Ball coach", playstyle: "Long Ball", formation: "3-2-4-1" },
+  M("Pep Guardiola", "Possession Game", "4-2-3-1"),
+  M("Carlo Ancelotti", "Quick Counter", "4-3-3"),
+  M("Xabi Alonso", "Possession Game", "3-4-2-1"),
+  M("Hansi Flick", "Quick Counter", "4-2-3-1"),
+  M("Luis Enrique", "Possession Game", "4-3-3"),
+  M("Mikel Arteta", "Possession Game", "4-3-3"),
+  M("Arne Slot", "Quick Counter", "4-2-3-1"),
+  M("Diego Simeone", "Long Ball Counter", "4-4-2"),
+  M("Simone Inzaghi", "Out Wide", "3-5-2"),
+  M("Antonio Conte", "Out Wide", "3-5-2"),
+  M("Vincent Kompany", "Possession Game", "4-2-3-1"),
+  M("Enzo Maresca", "Possession Game", "4-2-3-1"),
+  M("Ruben Amorim", "Out Wide", "3-4-3"),
+  M("Unai Emery", "Quick Counter", "4-4-2"),
+  M("Eddie Howe", "Quick Counter", "4-3-3"),
+  M("Thomas Tuchel", "Quick Counter", "4-2-3-1"),
+  M("Julian Nagelsmann", "Quick Counter", "4-2-3-1"),
+  M("Didier Deschamps", "Long Ball Counter", "4-2-3-1"),
+  M("Lionel Scaloni", "Quick Counter", "4-4-2"),
+  M("Roberto Martinez", "Possession Game", "4-3-3"),
+  M("Luis de la Fuente", "Possession Game", "4-3-3"),
+  M("Massimiliano Allegri", "Long Ball Counter", "3-5-2"),
+  M("Jose Mourinho", "Long Ball Counter", "4-2-3-1"),
+  M("Gian Piero Gasperini", "Out Wide", "3-4-2-1"),
+  M("Thiago Motta", "Possession Game", "4-2-3-1"),
+  M("Jurgen Klopp", "Quick Counter", "4-3-3"),
+  M("Zinedine Zidane", "Quick Counter", "4-3-3"),
+  M("Erik ten Hag", "Possession Game", "4-2-3-1"),
+  M("Andoni Iraola", "Quick Counter", "4-2-3-1"),
+  M("Roberto De Zerbi", "Possession Game", "4-2-3-1"),
+  M("Long Ball coach", "Long Ball", "3-2-4-1"),
 ];
