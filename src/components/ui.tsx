@@ -1,17 +1,38 @@
 import type { ReactNode } from "react";
-import { ratingColor } from "../lib/rating";
-import type { PlayerMatch, Position } from "../lib/types";
+import { ratingColor, ratingDarkText } from "../lib/rating";
+import { roleOf, type PlayerMatch, type Position } from "../lib/types";
+import { Icon } from "./icons";
 
 export function RatingBadge({ value, size = "md" }: { value: number; size?: "sm" | "md" | "lg" }) {
-  if (!value) return <span className={`rating rating-${size} rating-none`}>–</span>;
+  if (!value) return <span className={`rating rating-${size} rating-none`} aria-label="No rating">–</span>;
   return (
-    <span className={`rating rating-${size}`} style={{ background: ratingColor(value) }} aria-label={`Rating ${value.toFixed(1)}`}>
+    <span className={`rating rating-${size}${ratingDarkText(value) ? " dark-text" : ""}`}
+      style={{ background: ratingColor(value) }} aria-label={`Rating ${value.toFixed(1)}`}>
       {value.toFixed(1)}
     </span>
   );
 }
 
-/** Two-sided comparison bar, Sofascore style. Higher side is highlighted. */
+const CREST_COLORS = ["#2c49e8", "#d9480f", "#128a4c", "#7b2cbf", "#c9301a", "#0b7285", "#b7791f", "#364fc7", "#a61e4d", "#2b8a3e"];
+const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+export const initials = (name: string) =>
+  name.trim().split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+
+/** Generated team badge: initials on a colour picked from the team name. */
+export function Crest({ name, size = 28 }: { name: string; size?: number }) {
+  return (
+    <span className="crest" aria-hidden="true"
+      style={{ width: size, height: size, fontSize: size * 0.38, background: CREST_COLORS[hash(name) % CREST_COLORS.length] }}>
+      {initials(name)}
+    </span>
+  );
+}
+
+export function Pos({ p }: { p: Position }) {
+  return <span className={`pos ${roleOf(p)}`}>{p}</span>;
+}
+
+/** Two-sided comparison bar. The leading side gets its team colour. */
 export function StatBar({ label, home, away, suffix = "", lowerIsBetter = false }: {
   label: string; home: number; away: number; suffix?: string; lowerIsBetter?: boolean;
 }) {
@@ -21,11 +42,11 @@ export function StatBar({ label, home, away, suffix = "", lowerIsBetter = false 
   return (
     <div className="statbar">
       <div className="statbar-head">
-        <span className={homeWins ? "win home" : ""}>{home}{suffix}</span>
+        <span><span className={`val ${homeWins ? "win home" : ""}`}>{home}{suffix}</span></span>
         <span className="statbar-label">{label}</span>
-        <span className={awayWins ? "win away" : ""}>{away}{suffix}</span>
+        <span><span className={`val ${awayWins ? "win away" : ""}`}>{away}{suffix}</span></span>
       </div>
-      <div className="statbar-track">
+      <div className="statbar-track" aria-hidden="true">
         <div className="statbar-half left"><div className={`fill ${homeWins ? "home" : ""}`} style={{ width: `${(home / total) * 100}%` }} /></div>
         <div className="statbar-half right"><div className={`fill ${awayWins ? "away" : ""}`} style={{ width: `${(away / total) * 100}%` }} /></div>
       </div>
@@ -41,8 +62,14 @@ const SIDE_ORDER: Record<Position, number> = {
   LB: 0, LMF: 0, LWF: 0, GK: 1, CB: 1, DMF: 1, CMF: 1, AMF: 1, SS: 1, CF: 1, RB: 2, RMF: 2, RWF: 2,
 };
 
+export function formationOf(players: PlayerMatch[]): string {
+  const starters = [...players].sort((a, b) => b.minutes - a.minutes).slice(0, 11);
+  const counts = new Map<number, number>();
+  for (const p of starters) if (p.position !== "GK") counts.set(ROW[p.position], (counts.get(ROW[p.position]) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c).join("-");
+}
+
 export function Pitch({ players, onPick }: { players: PlayerMatch[]; onPick: (p: PlayerMatch) => void }) {
-  // Starters = the 11 with most minutes.
   const starters = [...players].sort((a, b) => b.minutes - a.minutes).slice(0, 11);
   const rows = new Map<number, PlayerMatch[]>();
   for (const p of starters) rows.set(ROW[p.position], [...(rows.get(ROW[p.position]) ?? []), p]);
@@ -50,21 +77,30 @@ export function Pitch({ players, onPick }: { players: PlayerMatch[]; onPick: (p:
 
   return (
     <div className="pitch">
-      <div className="pitch-lines" aria-hidden />
+      <div className="pitch-lines" aria-hidden="true" />
+      <div className="pitch-box top" aria-hidden="true" />
+      <div className="pitch-box bottom" aria-hidden="true" />
       {used.map((row, ri) => {
         const line = rows.get(row)!.sort((a, b) => SIDE_ORDER[a.position] - SIDE_ORDER[b.position]);
-        const y = 90 - (ri / Math.max(1, used.length - 1)) * 78;
+        const y = 89 - (ri / Math.max(1, used.length - 1)) * 76;
         return line.map((p, i) => (
           <button
             key={p.name + i}
             className="pitch-player"
             style={{ left: `${((i + 1) / (line.length + 1)) * 100}%`, top: `${y}%` }}
             onClick={() => onPick(p)}
+            aria-label={`${p.name}, ${p.position}, rating ${p.rating.toFixed(1)}`}
           >
-            <span className="pitch-dot">{p.position}</span>
-            <RatingBadge value={p.rating} size="sm" />
+            <span className="pitch-shirt">{p.position}<RatingBadge value={p.rating} size="sm" /></span>
             <span className="pitch-name">{shortName(p.name)}</span>
-            {p.goals > 0 && <span className="pitch-icon" title={`${p.goals} goal(s)`}>⚽{p.goals > 1 ? p.goals : ""}</span>}
+            {(p.goals > 0 || p.assists > 0 || p.yellow || p.red) && (
+              <span className="pitch-tags" aria-hidden="true">
+                {Array.from({ length: p.goals }, (_, k) => <Icon key={"g" + k} name="ball" size={13} />)}
+                {Array.from({ length: p.assists }, (_, k) => <Icon key={"a" + k} name="assist" size={13} />)}
+                {p.yellow && <Icon name="card" size={13} color="#f5c400" />}
+                {p.red && <Icon name="card" size={13} color="#e03b24" />}
+              </span>
+            )}
           </button>
         ));
       })}
@@ -72,14 +108,20 @@ export function Pitch({ players, onPick }: { players: PlayerMatch[]; onPick: (p:
   );
 }
 
+const PARTICLES = new Set(["van", "von", "de", "da", "di", "del", "der", "dos", "le", "la", "ter", "mac", "el", "al"]);
+/** "Virgil van Dijk" -> "van Dijk", "Vinicius Junior" -> "Vinicius Jr." */
 export const shortName = (n: string) => {
   const parts = n.trim().split(/\s+/);
-  return parts.length > 1 ? parts[parts.length - 1] : n;
+  if (parts.length < 2) return n;
+  const last = parts[parts.length - 1];
+  if (/^(junior|jr\.?)$/i.test(last)) return `${parts[0]} Jr.`;
+  const prev = parts[parts.length - 2];
+  return PARTICLES.has(prev.toLowerCase()) ? `${prev} ${last}` : last;
 };
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="empty">
+    <div className="panel empty">
       <h3>{title}</h3>
       {children}
     </div>
@@ -88,3 +130,12 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+export const fmtDay = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date();
+  const y = new Date(); y.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+};
+export const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

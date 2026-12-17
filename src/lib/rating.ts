@@ -76,12 +76,17 @@ export function rateMatchPlayers<T extends Omit<PlayerMatch, "rating">>(
   });
 }
 
-/** Sofascore-like colour bands. */
+/**
+ * Colour bands for ratings. Chosen so the badge text keeps readable contrast
+ * (white text, except the yellow band which uses dark text: see ratingDarkText).
+ */
 export function ratingColor(r: number): string {
-  if (r >= 9) return "#2e6eff";
-  if (r >= 8) return "#00adc4";
-  if (r >= 7) return "#1cbe63";
-  if (r >= 6.5) return "#c2c200";
-  if (r >= 6) return "#f08022";
-  return "#e2341d";
+  if (r >= 9) return "#2f4fe0";
+  if (r >= 8) return "#00808f";
+  if (r >= 7) return "#138a4c";
+  if (r >= 6.5) return "#d4b400";
+  if (r >= 6) return "#c25a0c";
+  return "#c9301a";
 }
+
+export const ratingDarkText = (r: number) => r >= 6.5 && r < 7;
