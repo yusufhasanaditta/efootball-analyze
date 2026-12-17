@@ -28,6 +28,47 @@ export function Crest({ name, size = 28 }: { name: string; size?: number }) {
   );
 }
 
+/** Broadcast-style score graphic: the app's signature for every scoreline. */
+export function ScoreBug({ home, away, status = "FT", size = "md" }: {
+  home: number; away: number; status?: string; size?: "md" | "lg";
+}) {
+  return (
+    <span className={`bug bug-${size}`} role="img" aria-label={`Score ${home} to ${away}, ${status === "FT" ? "full time" : status}`}>
+      <b>{home}</b><i aria-hidden="true" /><b>{away}</b>
+      {status && <em>{status}</em>}
+    </span>
+  );
+}
+
+/** Flat mark: a pitch drawn in chalk lines. */
+export function BrandMark() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="1" y="1" width="26" height="26" rx="7" fill="var(--mark-bg)" />
+      <g fill="none" stroke="var(--mark-ink)" strokeWidth="1.6">
+        <rect x="6" y="8" width="16" height="12" rx="1" />
+        <line x1="14" y1="8" x2="14" y2="20" />
+        <circle cx="14" cy="14" r="2.6" />
+      </g>
+    </svg>
+  );
+}
+
+/** Chalk markings for a turf surface: halfway line, centre circle, both boxes. */
+export function TurfLines() {
+  return (
+    <svg className="turf-lines" viewBox="0 0 600 240" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke">
+        <rect x="8" y="8" width="584" height="224" />
+        <line x1="300" y1="8" x2="300" y2="232" />
+        <ellipse cx="300" cy="120" rx="46" ry="46" />
+        <rect x="8" y="64" width="64" height="112" />
+        <rect x="528" y="64" width="64" height="112" />
+      </g>
+    </svg>
+  );
+}
+
 export function Pos({ p }: { p: Position }) {
   return <span className={`pos ${roleOf(p)}`}>{p}</span>;
 }

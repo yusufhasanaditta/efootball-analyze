@@ -89,7 +89,7 @@ export function HeatPitch({ cells, color, label, flip = false }: {
   const total = cells.reduce((a, b) => a + b, 0) || 1;
   const zone = (c: number) => (c < HEAT_COLS / 3 ? "user's third" : c < (2 * HEAT_COLS) / 3 ? "middle third" : "opponent's third");
   return (
-    <div className="chart-box">
+    <div className="chart-box on-turf">
       <svg className="chart heat" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
         <rect className="heat-bg" x={0} y={0} width={W} height={H} rx={8} />
         {cells.map((v, i) => {
@@ -115,7 +115,7 @@ export function HeatPitch({ cells, color, label, flip = false }: {
       {node}
       <div className="heat-scale" aria-hidden="true">
         <span>Less</span>
-        {[0.15, 0.35, 0.55, 0.75, 0.9].map((o) => <i key={o} style={{ background: color, opacity: o }} />)}
+        <span className="heat-ramp">{[0.15, 0.35, 0.55, 0.75, 0.9].map((o) => <i key={o} style={{ background: color, opacity: o }} />)}</span>
         <span>More</span>
         <span className="grow" />
         <span>{flip ? "← Attacking" : "Attacking →"}</span>

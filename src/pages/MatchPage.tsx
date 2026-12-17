@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { BarList, HeatPitch, MomentumChart, RadarChart, ThirdsBar } from "../components/charts";
-import { Crest, Empty, Pitch, Pos, RatingBadge, StatBar, fmtDate, formationOf, shortName } from "../components/ui";
+import { Crest, Empty, Pitch, Pos, RatingBadge, ScoreBug, StatBar, TurfLines, fmtDate, formationOf, shortName } from "../components/ui";
 import { ratingColor } from "../lib/rating";
 import { actions, useStore } from "../lib/store";
 import { PLAYER_STAT_LABELS, TEAM_STAT_LABELS, type Match, type MatchEvent, type PlayerMatch, type PlayerStats, type TeamStats } from "../lib/types";
@@ -55,7 +55,8 @@ export default function MatchPage() {
       </div>
 
       <section className="panel">
-        <div className="mh">
+        <div className="mh turf">
+          <TurfLines />
           <div className="mh-meta"><span>{m.competition}</span><span aria-hidden="true">·</span><span>{fmtDate(m.date)}</span></div>
           <div className="mh-main">
             <div className="mh-team">
@@ -64,8 +65,7 @@ export default function MatchPage() {
               <small className="chip blue" style={m.userSide === "home" ? undefined : { visibility: "hidden" }}>You</small>
             </div>
             <div>
-              <div className="mh-score" aria-label={`Score ${m.home.score} to ${m.away.score}`}>{m.home.score}<span>-</span>{m.away.score}</div>
-              <span className="mh-status">Full time</span>
+              <ScoreBug home={m.home.score} away={m.away.score} size="lg" />
             </div>
             <div className="mh-team">
               <Crest name={m.away.name} size={56} />
