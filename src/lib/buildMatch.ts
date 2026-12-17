@@ -30,6 +30,7 @@ export interface Draft {
   players: DraftPlayer[];
   events: MatchEvent[];
   source: Match["source"];
+  movement?: Match["movement"];
 }
 
 const STAT_KEYS: (keyof PlayerStats)[] = [
@@ -123,6 +124,7 @@ export function finalizeDraft(d: Draft, id: string): Match {
     players: rateMatchPlayers(players, score),
     events: [...d.events].sort((a, b) => a.minute - b.minute),
     source: d.source,
+    ...(d.movement ? { movement: d.movement } : {}),
   };
 }
 
@@ -144,5 +146,6 @@ export function draftFromMatch(m: Match): Draft {
     }),
     events: m.events,
     source: m.source,
+    movement: m.movement,
   };
 }
