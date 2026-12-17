@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { Icon, type IconName } from "./components/icons";
+import { BrandMark } from "./components/ui";
 import { initCloud, useCloud } from "./lib/cloud";
 import { actions, useStore } from "./lib/store";
 import Database from "./pages/Database";
@@ -54,7 +55,7 @@ export default function App() {
       </a>
       <header className="header">
         <Link to="/" className="brand" aria-label="eFScore home">
-          <span className="brand-mark" aria-hidden="true">eF</span>
+          <BrandMark />
           eFScore
         </Link>
         <span className="header-spacer" />
@@ -66,7 +67,6 @@ export default function App() {
       </header>
       <div className="layout">
         <nav className="sidebar" aria-label="Main">
-          <div className="side-label">Menu</div>
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === "/"} className="nav-link">
               <Icon name={n.icon} />{n.label}

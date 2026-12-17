@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { GroupedBars, HeatPitch, LineChart, ResultSplit, ThirdsBar } from "../components/charts";
 import { Icon } from "../components/icons";
-import { Crest, Empty, Pos, RatingBadge, fmtDay, fmtTime } from "../components/ui";
+import { Crest, Empty, Pos, RatingBadge, ScoreBug, TurfLines, fmtDay, fmtTime } from "../components/ui";
 import { demoMatch } from "../data/demo";
 import { actions, useStore } from "../lib/store";
 import { HEAT_COLS, HEAT_ROWS, type Match, type Position } from "../lib/types";
@@ -142,6 +142,7 @@ export default function Home() {
       ) : (
         <div className="two-col">
           <div className="stack">
+            <LastMatch m={matches[0]} />
             <section className="panel kpis" aria-label="Season summary">
               <div className="kpi"><b>{wins}/{matches.length}</b><span>Wins</span></div>
               <div className="kpi"><b>{goals}</b><span>Goals for</span></div>
@@ -182,7 +183,7 @@ export default function Home() {
                   <li key={p.name}>
                     <Link className="mini-row" to={`/player/${encodeURIComponent(p.name)}`}>
                       <Pos p={p.position} />
-                      <span className="grow"><b>{p.name}</b><small>{p.n} {p.n === 1 ? "match" : "matches"} · {p.goals} goals</small></span>
+                      <span className="grow"><b>{p.name}</b><small>{p.n} {p.n === 1 ? "match" : "matches"} · {p.goals} {p.goals === 1 ? "goal" : "goals"}</small></span>
                       <RatingBadge value={p.avg} size="sm" />
                     </Link>
                   </li>
@@ -193,6 +194,29 @@ export default function Home() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The latest result, drawn as a floodlit scoreboard on turf. */
+function LastMatch({ m }: { m: Match }) {
+  const r = result(m);
+  const avg = userAvg(m);
+  return (
+    <Link to={`/match/${m.id}`} className="turf hero-match"
+      aria-label={`Last match: ${m.home.name} ${m.home.score} - ${m.away.score} ${m.away.name}, ${RESULT_WORD[r]}. Open match`}>
+      <TurfLines />
+      <span className="hero-meta"><span>Last match</span><span>{m.competition} · {fmtDay(m.date)}</span></span>
+      <span className="hero-score">
+        <span className="hero-team"><Crest name={m.home.name} size={44} /><span>{m.home.name}</span></span>
+        <ScoreBug home={m.home.score} away={m.away.score} size="lg" />
+        <span className="hero-team"><Crest name={m.away.name} size={44} /><span>{m.away.name}</span></span>
+      </span>
+      <span className="hero-foot">
+        <span className={`res res-${r}`}>{RESULT_WORD[r]}</span>
+        {avg > 0 && <span>Team rating <b className="num">{avg.toFixed(2)}</b></span>}
+        <span className="hero-open">Open match<Icon name="chevron" size={16} /></span>
+      </span>
+    </Link>
   );
 }
 
