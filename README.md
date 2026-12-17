@@ -34,6 +34,23 @@ From that eFScore builds, per match: a Sofascore-style **attack momentum** chart
 - Player: per-90 profile radar (season vs last match), goals and assists per match, rating form.
 - Squad: strength by line (avg OVR), depth warnings, players in form.
 
+## Android app: automatic capture
+
+The Android app (`android/`, Capacitor) adds what a web page cannot do: it watches the screen while you play.
+
+1. Download `eFScore.apk` from the [latest release](https://github.com/yusufhasanaditta/efootball-analyze/releases/latest) on your phone and install it (allow installs from your browser).
+2. Add your Anthropic API key in Settings, then tap **Start capture** on the dashboard and allow screen capture.
+3. Switch to eFootball and play. At full time open **Stats** and **Player ratings**. A foreground service samples the screen once a second and keeps a JPEG each time the picture settles after motion (`CaptureService.java`). Gameplay never holds still, so it keeps menus and stats pages.
+4. Open the dashboard. Kept frames are grouped by time (one group per match), read with Claude and saved as matches with source `auto`. Frames are deleted after they are read.
+
+Frames stay in the app's private storage until they are read. If the game blocks capture (`FLAG_SECURE`), frames are black; the app says so and the screen-recording upload on Capture still works.
+
+The APK is built by `.github/workflows/android.yml` on every push to `main` (debug build). To build locally: `npm run build && npx cap sync android`, then open `android/` in Android Studio.
+
+### iPhone (planned)
+
+iOS only lets an app see other apps through a ReplayKit **Broadcast Upload Extension**. The plan: an iOS target in Capacitor with a broadcast extension that runs the same still-after-motion check and writes kept frames to a shared App Group container, which the app reads on open. It needs a Mac with Xcode and an Apple Developer account. Until then, use the iPhone screen recorder and upload the video on Capture.
+
 ## Install on your phone
 
 eFScore is a PWA. Open the site in Chrome (Android) and choose **Add to Home screen / Install app**, or in Safari (iPhone) **Share → Add to Home Screen**. It runs full screen and the app shell works offline.
@@ -80,9 +97,13 @@ npm run build
 Stack: Vite, React 19, TypeScript, React Router (hash routes for GitHub Pages), `@anthropic-ai/sdk`, zod, `@supabase/supabase-js` (lazy-loaded).
 Deploys to GitHub Pages on every push to `main` (`.github/workflows/deploy.yml`).
 
-## Player database
+## Dream Team and player database
+
+**My Squad** follows eFootball's Dream Team: pick a formation, team playstyle (Possession Game, Quick Counter, Long Ball Counter, Out Wide, Long Ball, Overload) and manager. The best XI is placed on a pitch, marked by whether each player's playstyle suits the team playstyle, and the suggestions panel points out weak manager proficiency, players out of position, better-fitting bench players and cards that can still level up. Reading the Game Plan and manager screens fills in formation, proficiency, playstyles and levels.
 
 About 330 starter cards from ~35 clubs and 31 managers ship with the app (`src/data/players.ts`, `src/data/seed.ts`). Overall values are approximate. Add your own cards, or load cards other users shared when cloud sync is on.
+
+**efHub.** Every card and manager links to [efHub](https://efhub.com) for full stats, skills and progression: either the exact card you pasted (only `https://efhub.com/players/<id>` and `/managers/<id>` are accepted) or an efHub search by name. eFScore does not copy efHub data; efHub's content is theirs.
 
 ## Roadmap
 

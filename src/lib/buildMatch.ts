@@ -2,7 +2,7 @@ import { estimatePlayerStats } from "./estimate";
 import { rateMatchPlayers } from "./rating";
 import {
   emptyTeamStats,
-  type Match, type MatchEvent, type PlayerMatch, type PlayerStats, type Position, type TeamStats,
+  type Match, type MatchEvent, type MatchMode, type PlayerMatch, type PlayerStats, type Position, type TeamStats,
 } from "./types";
 import type { MatchExtraction } from "./vision";
 
@@ -30,6 +30,7 @@ export interface Draft {
   players: DraftPlayer[];
   events: MatchEvent[];
   source: Match["source"];
+  mode?: MatchMode;
   movement?: Match["movement"];
 }
 
@@ -49,7 +50,8 @@ function fillTeam(t: Record<keyof TeamStats, number | null>): TeamStats {
 export function draftFromExtraction(x: MatchExtraction, userTeam: string): Draft {
   const userSide = userTeam && x.awayTeam.toLowerCase().includes(userTeam.toLowerCase()) ? "away" : "home";
   return {
-    competition: "eFootball",
+    competition: x.mode === "Division" ? "eFootball League" : "eFootball",
+    mode: (x.mode as MatchMode | null) ?? undefined,
     date: new Date().toISOString(),
     userSide,
     home: { name: x.homeTeam, score: x.homeScore },
@@ -124,6 +126,7 @@ export function finalizeDraft(d: Draft, id: string): Match {
     players: rateMatchPlayers(players, score),
     events: [...d.events].sort((a, b) => a.minute - b.minute),
     source: d.source,
+    ...(d.mode ? { mode: d.mode } : {}),
     ...(d.movement ? { movement: d.movement } : {}),
   };
 }
@@ -146,6 +149,7 @@ export function draftFromMatch(m: Match): Draft {
     }),
     events: m.events,
     source: m.source,
+    mode: m.mode,
     movement: m.movement,
   };
 }

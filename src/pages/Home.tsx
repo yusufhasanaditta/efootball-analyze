@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { GroupedBars, HeatPitch, LineChart, ResultSplit, ThirdsBar } from "../components/charts";
+import { AutoCaptureCard } from "../components/AutoCapture";
 import { Icon } from "../components/icons";
 import { Crest, Empty, Pos, RatingBadge, ScoreBug, TurfLines, fmtDay, fmtTime } from "../components/ui";
 import { demoMatch } from "../data/demo";
 import { actions, useStore } from "../lib/store";
-import { HEAT_COLS, HEAT_ROWS, type Match, type Position } from "../lib/types";
+import { HEAT_COLS, HEAT_ROWS, type Match, type MatchMode, type Position } from "../lib/types";
 
 function userAvg(m: Match) {
   const mine = m.players.filter((p) => p.side === m.userSide && p.minutes > 0);
@@ -19,6 +20,31 @@ export function result(m: Match): "W" | "D" | "L" {
 }
 
 const RESULT_WORD = { W: "Win", D: "Draw", L: "Loss" };
+const MODE_SHORT: Record<MatchMode, string> = { Division: "Div", Event: "Event", Friendly: "Friendly", "Co-op": "Co-op", Tour: "Tour", Other: "FT" };
+
+/** eFootball League standing: division, points and this season's division results. */
+function DivisionCard({ division, points, matches }: { division?: number; points?: number; matches: Match[] }) {
+  const div = matches.filter((m) => m.mode === "Division");
+  if (!division && !div.length) return null;
+  const w = div.filter((m) => result(m) === "W").length;
+  const d = div.filter((m) => result(m) === "D").length;
+  return (
+    <section className="panel division">
+      <div className="panel-h"><h3>eFootball League</h3><Link className="muted small" to="/squad">Edit</Link></div>
+      <div className="panel-b division-b">
+        <span className="division-badge" aria-label={division ? `Division ${division}` : "Division not set"}>
+          <Icon name="trophy" size={18} /><b className="num">{division ?? "–"}</b>
+        </span>
+        <div>
+          <b>{division ? `Division ${division}` : "Division not set"}</b>
+          <p className="muted small">
+            {points !== undefined ? `${points} pts · ` : ""}{div.length ? `${w}W ${d}D ${div.length - w - d}L in tracked division games` : "No division games tracked yet"}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 /** Season averages for the user's own players, best first. */
 function topPlayers(matches: Match[]) {
@@ -131,6 +157,8 @@ export default function Home() {
         </div>
       </div>
 
+      <AutoCaptureCard />
+
       {matches.length === 0 ? (
         <Empty title="No matches yet">
           <p className="muted">Play a match in eFootball, then capture the post-match stats screen. Or load a demo to see how it looks.</p>
@@ -164,6 +192,7 @@ export default function Home() {
           </div>
 
           <aside className="stack">
+            <DivisionCard division={profile.division} points={profile.divisionPoints} matches={matches} />
             <section className="panel">
               <div className="panel-h"><h3>Form</h3><span className="muted small">Last {form.length}</span></div>
               <div className="panel-b">
@@ -205,7 +234,7 @@ function LastMatch({ m }: { m: Match }) {
     <Link to={`/match/${m.id}`} className="turf hero-match"
       aria-label={`Last match: ${m.home.name} ${m.home.score} - ${m.away.score} ${m.away.name}, ${RESULT_WORD[r]}. Open match`}>
       <TurfLines />
-      <span className="hero-meta"><span>Last match</span><span>{m.competition} · {fmtDay(m.date)}</span></span>
+      <span className="hero-meta"><span>Last match</span><span>{[m.mode && m.mode !== "Other" ? m.mode : "", m.competition, fmtDay(m.date)].filter(Boolean).join(" · ")}</span></span>
       <span className="hero-score">
         <span className="hero-team"><Crest name={m.home.name} size={44} /><span>{m.home.name}</span></span>
         <ScoreBug home={m.home.score} away={m.away.score} size="lg" />
@@ -226,7 +255,7 @@ function MatchRow({ m }: { m: Match }) {
   const awayWin = m.away.score > m.home.score;
   return (
     <Link to={`/match/${m.id}`} className="mrow" aria-label={`${m.home.name} ${m.home.score} - ${m.away.score} ${m.away.name}, ${RESULT_WORD[r]}`}>
-      <span className="mrow-time"><b>{fmtTime(m.date)}</b>FT</span>
+      <span className="mrow-time"><b>{fmtTime(m.date)}</b>{m.mode && m.mode !== "Other" ? MODE_SHORT[m.mode] : "FT"}</span>
       <span className="mrow-teams">
         <span className={`team-line ${homeWin ? "win" : ""}`}><Crest name={m.home.name} size={20} /><span>{m.home.name}</span></span>
         <span className={`team-line ${awayWin ? "win" : ""}`}><Crest name={m.away.name} size={20} /><span>{m.away.name}</span></span>

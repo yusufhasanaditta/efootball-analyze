@@ -16,6 +16,26 @@ export function roleOf(p: Position): Role {
   return "ATT";
 }
 
+/** eFootball team playstyles a manager can be proficient in (shown 0–99 in-game). */
+export const TEAM_PLAYSTYLES = [
+  "Possession Game", "Quick Counter", "Long Ball Counter", "Out Wide", "Long Ball", "Overload",
+] as const;
+export type TeamPlaystyle = (typeof TEAM_PLAYSTYLES)[number];
+
+/** Individual player playstyles, as eFootball names them. */
+export const PLAYER_PLAYSTYLES = [
+  "Goal Poacher", "Dummy Runner", "Fox in the Box", "Target Man", "Deep-Lying Forward",
+  "Prolific Winger", "Roaming Flank", "Cross Specialist", "Creative Playmaker", "Classic No. 10",
+  "Hole Player", "Box-to-Box", "Orchestrator", "Anchor Man", "The Destroyer",
+  "Build Up", "Extra Frontman", "Offensive Full-back", "Defensive Full-back", "Full-back Finisher",
+  "Offensive Goalkeeper", "Defensive Goalkeeper",
+] as const;
+
+/** Card types seen in eFootball. Free text is still accepted for new ones. */
+export const CARD_TYPES = [
+  "Standard", "Featured", "Highlight", "POTW", "Epic", "Big Time", "Show Time", "Trending", "Legend",
+] as const;
+
 /** A player card in the database (seed or user-added). */
 export interface PlayerCard {
   id: string;
@@ -24,7 +44,13 @@ export interface PlayerCard {
   overall: number;
   club?: string;
   nationality?: string;
-  cardType?: string; // Standard, Epic, Highlight, Show Time...
+  cardType?: string; // Standard, Epic, Big Time, Show Time, POTW...
+  playstyle?: string; // one of PLAYER_PLAYSTYLES, or free text
+  skills?: string[];
+  level?: number;
+  maxLevel?: number;
+  /** Link to this card on efhub.com (validated by lib/efhub). */
+  efhubUrl?: string;
   custom?: boolean;
   community?: boolean; // shared by another user via cloud
   updatedAt?: string;
@@ -33,19 +59,36 @@ export interface PlayerCard {
 export interface Manager {
   id: string;
   name: string;
-  playstyle: string;
+  playstyle: string; // the manager's best team playstyle
   formation?: string;
+  /** Team playstyle proficiency, 0–99, as shown on the manager card. */
+  proficiency?: Partial<Record<TeamPlaystyle, number>>;
+  booster?: string;
+  efhubUrl?: string;
   custom?: boolean;
   updatedAt?: string;
 }
+
+/** eFootball League divisions run from 10 (lowest) to 1, with Top above. */
+export const DIVISIONS = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] as const;
 
 export interface Profile {
   username: string;
   teamName: string;
   managerId?: string;
   squad: string[]; // PlayerCard ids
+  formation?: string;
+  /** Team playstyle used in Game Plan. Defaults to the manager's best. */
+  teamStyle?: string;
+  /** Current eFootball League division (1–10). */
+  division?: number;
+  /** Division points this season, as shown in-game. */
+  divisionPoints?: number;
   updatedAt?: string;
 }
+
+export const MATCH_MODES = ["Division", "Event", "Friendly", "Co-op", "Tour", "Other"] as const;
+export type MatchMode = (typeof MATCH_MODES)[number];
 
 export interface TeamStats {
   possession: number;
@@ -137,7 +180,9 @@ export interface Match {
   stats: { home: TeamStats; away: TeamStats };
   players: PlayerMatch[];
   events: MatchEvent[];
-  source: "vision" | "manual" | "demo";
+  source: "vision" | "manual" | "demo" | "auto";
+  /** Game mode the match was played in. */
+  mode?: MatchMode;
   /** Team movement read from the in-game radar of a screen recording. */
   movement?: Movement;
   updatedAt?: string;

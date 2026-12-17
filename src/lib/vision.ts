@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { POSITIONS } from "./types";
+import { MATCH_MODES, POSITIONS, TEAM_PLAYSTYLES } from "./types";
 
 /**
  * Reads eFootball screenshots with Claude vision and returns structured JSON.
@@ -19,6 +19,7 @@ const TeamStatsSchema = z.object({
 });
 
 export const MatchExtractionSchema = z.object({
+  mode: z.enum(MATCH_MODES as unknown as [string, ...string[]]).nullable(),
   homeTeam: z.string(),
   awayTeam: z.string(),
   homeScore: z.number(),
@@ -50,11 +51,21 @@ export type MatchExtraction = z.infer<typeof MatchExtractionSchema>;
 export const SquadExtractionSchema = z.object({
   teamName: z.string().nullable(),
   managerName: z.string().nullable(),
+  formation: z.string().nullable(),
+  /** Manager team playstyle proficiency, when the manager card is visible. */
+  managerProficiency: z.array(z.object({
+    playstyle: z.enum(TEAM_PLAYSTYLES as unknown as [string, ...string[]]),
+    value: z.number(),
+  })),
   players: z.array(z.object({
     name: z.string(),
     position: pos,
     overall: num,
     cardType: z.string().nullable(),
+    playstyle: z.string().nullable(),
+    level: num,
+    maxLevel: num,
+    skills: z.array(z.string()),
   })),
 });
 export type SquadExtraction = z.infer<typeof SquadExtractionSchema>;
@@ -66,11 +77,13 @@ Extract everything visible into the schema.
 - Per-player numbers (passes, shots, tackles…) are usually NOT shown by eFootball: use null unless you can read them. Never guess numbers.
 - minutes: null if unknown. goals/assists: count from the scorer list / summary; 0 if none.
 - events: goals and cards with minute, from the match summary if visible.
+- mode: the game mode if a screen shows it (Division = eFootball League / division match, Event, Friendly, Co-op, Tour); else null.
 If a screenshot is not from eFootball or is unreadable, still return the schema with what you can read.`;
 
 const SQUAD_PROMPT = `These are screenshots of an eFootball squad / team / player list screen.
 Extract every player card visible: name, position abbreviation (GK, CB, LB, RB, DMF, CMF, LMF, RMF, AMF, LWF, RWF, SS, CF), overall rating if shown (else null), card type if shown (Standard, Epic, Highlight, Show Time, POTW, Big Time…; else null).
-Also the team name and manager name if visible (else null). Never invent players.`;
+For each player, if shown: playstyle (e.g. Goal Poacher, Orchestrator, Box-to-Box), level and max level (e.g. "Lv 32/50" gives 32 and 50), and listed skills; else null or an empty list.
+Also the team name, manager name and formation if visible (else null), and the manager's team playstyle proficiency numbers (Possession Game, Quick Counter, Long Ball Counter, Out Wide, Long Ball, Overload) if a manager card is shown; else an empty list. Never invent players or numbers.`;
 
 export interface ImageInput {
   mediaType: "image/png" | "image/jpeg" | "image/webp";
