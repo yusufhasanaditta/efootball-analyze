@@ -25,7 +25,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      # The runner ships the Android SDK; accept its licenses so Gradle can fetch the platform it needs.
+      - name: Accept Android SDK licenses
+        run: |
+          SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
       # Reuse one debug signing key so a new APK installs over the old one.
       - uses: actions/cache@v4
         with:
