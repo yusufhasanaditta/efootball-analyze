@@ -2,5 +2,5 @@ node_modules
 dist
 *.local
 .env*
-graphify-out/cache
+graphify-out/
 *.tsbuildinfo
