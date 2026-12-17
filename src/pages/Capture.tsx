@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { Pos } from "../components/ui";
 import { StillDetector, signature } from "../lib/autoGrab";
-import { draftFromExtraction } from "../lib/buildMatch";
+import { draftFromExtraction, emptyDraft } from "../lib/buildMatch";
+import { DEFAULT_RECT, findDots, isGameplay, readRect, sampleColor, toHex, type RadarCalib, type RGB } from "../lib/radar";
+import { frameToCanvas, loadVideo, releaseVideo, scanVideo, seek } from "../lib/videoScan";
 import { actions, allPlayers, getState, uid, useStore } from "../lib/store";
-import type { Position } from "../lib/types";
+import type { Movement, Position } from "../lib/types";
 import { extractMatch, extractSquad, toImageInput, type ImageInput, type SquadExtraction } from "../lib/vision";
 
 type Mode = "match" | "squad";
-interface Shot { id: string; img: ImageInput; source: "Auto" | "Manual" | "Upload" }
+interface Shot { id: string; img: ImageInput; source: "Auto" | "Manual" | "Upload" | "Video" }
 
 const MAX_SHOTS = 8;
 const SAMPLE_MS = 600;
@@ -25,6 +27,13 @@ export default function Capture() {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [auto, setAuto] = useState(true);
   const [over, setOver] = useState(false);
+  const [rec, setRec] = useState<HTMLVideoElement | null>(null);
+  const [recName, setRecName] = useState("");
+  const [track, setTrack] = useState(true);
+  const [calib, setCalib] = useState<RadarCalib>(() => loadCalib());
+  const [scan, setScan] = useState<{ p: number; screens: number } | null>(null);
+  const [movement, setMovement] = useState<Movement | null>(null);
+  const [scanNote, setScanNote] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const shotCount = useRef(0);
   shotCount.current = shots.length;
@@ -70,6 +79,52 @@ export default function Capture() {
     return () => { alive = false; clearInterval(timer); };
   }, [stream, auto]);
 
+  useEffect(() => () => { if (rec) releaseVideo(rec); }, [rec]);
+  useEffect(() => { localStorage.setItem(CALIB_KEY, JSON.stringify(calib)); }, [calib]);
+
+  async function onVideo(files: FileList | null) {
+    const f = files?.[0];
+    if (!f) return;
+    setError("");
+    setMovement(null);
+    setScanNote("");
+    try {
+      setRec(await loadVideo(f));
+      setRecName(f.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function runScan() {
+    if (!rec) return;
+    setError("");
+    setScanNote("");
+    let screens = 0;
+    setScan({ p: 0, screens: 0 });
+    try {
+      const mv = await scanVideo(rec, {
+        calib: mode === "match" && track ? calib : null,
+        onProgress: (p) => setScan({ p, screens }),
+        onScreen: async (frame) => {
+          if (shotCount.current >= MAX_SHOTS) return false;
+          addShot(await toImageInput(frame), "Video");
+          screens++;
+          return shotCount.current + 1 < MAX_SHOTS;
+        },
+      });
+      setMovement(mv);
+      setScanNote(
+        `Found ${screens} still ${screens === 1 ? "screen" : "screens"}` +
+          (mode === "match" && track ? (mv ? ` and tracked ${mv.samples} radar frames.` : ". No radar dots were found: check the radar box and colours.") : "."),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setScan(null);
+    }
+  }
+
   async function startShare() {
     setError("");
     try {
@@ -101,7 +156,8 @@ export default function Capture() {
       const imgs = shots.map((s) => s.img);
       if (mode === "match") {
         const x = await extractMatch(apiKey, imgs);
-        nav("/match/new", { state: { draft: draftFromExtraction(x, profile.teamName) } });
+        const draft = draftFromExtraction(x, profile.teamName);
+        nav("/match/new", { state: { draft: movement ? { ...draft, movement } : draft } });
       } else {
         setSquad(await extractSquad(apiKey, imgs));
       }
@@ -158,6 +214,59 @@ export default function Capture() {
         <div className="stack">
           <section className="panel">
             <div className="panel-h">
+              <h2><Icon name="capture" size={18} /> Screen recording</h2>
+              <span className="chip">Phone</span>
+            </div>
+            <div className="panel-b stack">
+              {!rec ? (
+                <>
+                  <p className="muted small">
+                    Turn on your phone's screen recorder before kick-off. After the final whistle open <b>Stats</b>, <b>Player ratings</b> and the <b>summary</b>, then stop recording and pick the video here.
+                    {mode === "match" && " eFScore keeps the stats screens and reads the radar to track how both teams moved."}
+                  </p>
+                  <label className="drop">
+                    <Icon name="upload" size={28} />
+                    Choose screen recording
+                    <span className="muted small">MP4 or MOV from your gallery. Stays on this device.</span>
+                    <input type="file" accept="video/*" className="sr-only" onChange={(e) => { void onVideo(e.target.files); e.target.value = ""; }} />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <div className="row-between">
+                    <span className="small"><b>{recName}</b> <span className="muted">· {Math.floor(rec.duration / 60)}:{String(Math.round(rec.duration % 60)).padStart(2, "0")}</span></span>
+                    <button className="btn sm ghost" disabled={!!scan} onClick={() => { setRec(null); setMovement(null); setScanNote(""); }}>Change</button>
+                  </div>
+                  {mode === "match" && (
+                    <label className="toggle">
+                      <input type="checkbox" className="sr-only" checked={track} onChange={(e) => setTrack(e.target.checked)} />
+                      <span className="switch" aria-hidden="true" />Track team movement from the radar
+                    </label>
+                  )}
+                  {mode === "match" && track && <RadarSetup video={rec} calib={calib} setCalib={setCalib} disabled={!!scan} />}
+                  {scan ? (
+                    <div className="progress" role="progressbar" aria-valuenow={Math.round(scan.p * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Scanning recording">
+                      <span style={{ width: `${scan.p * 100}%` }} />
+                      <em>Scanning… {Math.round(scan.p * 100)}%</em>
+                    </div>
+                  ) : (
+                    <button className="btn primary wide" onClick={runScan} disabled={full}><Icon name="bolt" size={16} />Scan recording</button>
+                  )}
+                  {scanNote && <p className="small" aria-live="polite">{scanNote}</p>}
+                  {movement && (
+                    <p className="notice ok">
+                      <span>Movement data ready ({movement.samples} radar frames). It is saved with the match.
+                        {!apiKey && <> No API key? <button className="linkish" onClick={() => nav("/match/new", { state: { draft: { ...emptyDraft(profile.teamName), movement } } })}>Enter the stats by hand</button> and keep the heatmap.</>}
+                      </span>
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+
+          {canShare && <section className="panel">
+            <div className="panel-h">
               <h2><Icon name="monitor" size={18} /> Live screen (PC)</h2>
               {stream && (
                 <label className="toggle">
@@ -191,11 +300,9 @@ export default function Capture() {
                     <div><button className="btn primary" onClick={startShare}><Icon name="monitor" size={16} />Start screen share</button></div>
                   </>
                 )
-              ) : (
-                <p className="muted small">Screen sharing is not supported in this browser (most phones). Upload screenshots instead.</p>
-              )}
+              ) : null}
             </div>
-          </section>
+          </section>}
 
           <section className="panel">
             <div className="panel-h"><h2><Icon name="upload" size={18} /> Upload screenshots</h2></div>
@@ -205,8 +312,8 @@ export default function Capture() {
                 onDragLeave={() => setOver(false)}
                 onDrop={(e) => { e.preventDefault(); setOver(false); void onFiles(e.dataTransfer.files); }}>
                 <Icon name="upload" size={28} />
-                Drop images here or click to choose
-                <span className="muted small">Phone or console screenshots, up to {MAX_SHOTS}</span>
+                Choose screenshots
+                <span className="muted small">From your gallery, or drop them here. Up to {MAX_SHOTS}.</span>
                 <input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => { void onFiles(e.target.files); e.target.value = ""; }} />
               </label>
             </div>
@@ -263,9 +370,10 @@ export default function Capture() {
           <div className="panel-b small">
             {mode === "match" ? (
               <ol className="steps">
-                <li>Finish a match in eFootball.</li>
-                <li>Open the <b>Stats</b>, <b>Player ratings</b> and <b>goal summary</b> screens. With screen share on, each one is grabbed automatically.</li>
-                <li>Press <b>Analyze match</b>, check the numbers, then save.</li>
+                <li>Start your phone's <b>screen recorder</b>, then play the match.</li>
+                <li>After full time open <b>Stats</b>, <b>Player ratings</b> and the <b>goal summary</b>. Stop recording.</li>
+                <li>Upload the video. Set the radar box once (it is remembered), then <b>Scan recording</b>.</li>
+                <li>Press <b>Analyze match</b>, check the numbers, then save. Heatmap and momentum appear under <b>Analysis</b>.</li>
               </ol>
             ) : (
               <ol className="steps">
@@ -275,7 +383,7 @@ export default function Capture() {
               </ol>
             )}
             <p className="muted" style={{ marginTop: ".75rem" }}>
-              Auto-grab can also catch menus or pause screens. Remove those before analyzing to save cost.
+              Scanning can also catch menus or pause screens. Remove those before analyzing to save cost. The radar shows dots without names, so movement is tracked per team.
             </p>
           </div>
         </aside>
@@ -283,3 +391,145 @@ export default function Capture() {
     </div>
   );
 }
+
+const CALIB_KEY = "efs.radarCalib";
+const DEFAULT_CALIB: RadarCalib = {
+  rect: DEFAULT_RECT, user: [70, 140, 255], opp: [240, 70, 70], tol: 70, attackRight: true, swapAtHalf: true,
+};
+function loadCalib(): RadarCalib {
+  try {
+    const c = JSON.parse(localStorage.getItem(CALIB_KEY) ?? "null");
+    return c && c.rect ? { ...DEFAULT_CALIB, ...c } : DEFAULT_CALIB;
+  } catch {
+    return DEFAULT_CALIB;
+  }
+}
+
+/**
+ * One-time radar setup on a frame of the recording: scrub to gameplay, tap to
+ * place the radar box, tap a dot to pick each team's colour. Found dots are
+ * drawn live so the user can see it works before scanning.
+ */
+function RadarSetup({ video, calib, setCalib, disabled }: {
+  video: HTMLVideoElement; calib: RadarCalib; setCalib: (c: RadarCalib) => void; disabled: boolean;
+}) {
+  const view = useRef<HTMLCanvasElement>(null);
+  const frame = useRef<HTMLCanvasElement | null>(null);
+  const [time, setTime] = useState(() => Math.min(video.duration * 0.25, 120));
+  const [pick, setPick] = useState<"user" | "opp" | null>(null);
+  const [found, setFound] = useState<[number, number]>([0, 0]);
+  const [rev, setRev] = useState(0);
+
+  useEffect(() => {
+    if (disabled) return;
+    let alive = true;
+    void seek(video, time).then(() => {
+      if (!alive || !video.videoWidth) return;
+      frame.current = frameToCanvas(video);
+      setRev((r) => r + 1);
+    });
+    return () => { alive = false; };
+  }, [video, time, disabled]);
+
+  useEffect(() => {
+    const f = frame.current, c = view.current;
+    if (!f || !c) return;
+    const scale = Math.min(1, 720 / f.width);
+    c.width = Math.round(f.width * scale);
+    c.height = Math.round(f.height * scale);
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(f, 0, 0, c.width, c.height);
+    const r = calib.rect;
+    const rx = r.x * c.width, ry = r.y * c.height, rw = r.w * c.width, rh = r.h * c.height;
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    ctx.fillRect(0, 0, c.width, ry);
+    ctx.fillRect(0, ry + rh, c.width, c.height - ry - rh);
+    ctx.fillRect(0, ry, rx, rh);
+    ctx.fillRect(rx + rw, ry, c.width - rx - rw, rh);
+    ctx.strokeStyle = "#ffd23f";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx, ry, rw, rh);
+    const img = readRect(f, f.width, f.height, r, document.createElement("canvas"));
+    const u = findDots(img, calib.user, calib.tol), o = findDots(img, calib.opp, calib.tol);
+    setFound([u.length, o.length]);
+    for (const [dots, col] of [[u, "#ffffff"], [o, "#111111"]] as const) {
+      ctx.strokeStyle = col;
+      for (const d of dots) {
+        ctx.beginPath();
+        ctx.arc(rx + d.x * rw, ry + d.y * rh, 6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }, [calib, rev]);
+
+  function onTap(e: RPointerEvent<HTMLCanvasElement>) {
+    const f = frame.current, c = view.current;
+    if (!f || !c || disabled) return;
+    const b = c.getBoundingClientRect();
+    const fx = (e.clientX - b.left) / b.width, fy = (e.clientY - b.top) / b.height;
+    if (pick) {
+      const ctx = f.getContext("2d", { willReadFrequently: true })!;
+      const px = Math.round(fx * f.width), py = Math.round(fy * f.height);
+      const img = ctx.getImageData(Math.max(0, px - 3), Math.max(0, py - 3), 7, 7);
+      const col: RGB = sampleColor(img, 3, 3, 1);
+      setCalib({ ...calib, [pick]: col });
+      setPick(null);
+    } else {
+      const { w, h } = calib.rect;
+      setCalib({ ...calib, rect: { w, h, x: clamp(fx - w / 2, 0, 1 - w), y: clamp(fy - h / 2, 0, 1 - h) } });
+    }
+  }
+
+  const setRect = (k: keyof RadarCalib["rect"], v: number) => {
+    const r = { ...calib.rect, [k]: v };
+    r.x = clamp(r.x, 0, 1 - r.w);
+    r.y = clamp(r.y, 0, 1 - r.h);
+    setCalib({ ...calib, rect: r });
+  };
+  const ok = isGameplay(Array(found[0]).fill(0), Array(found[1]).fill(0));
+
+  return (
+    <div className="radar-setup">
+      <p className="muted small">
+        {pick ? <b>Tap one {pick === "user" ? "of your players" : "opponent"} on the radar.</b>
+          : <>Scrub to a moment of gameplay, then tap the radar to move the yellow box over it.</>}
+      </p>
+      <canvas ref={view} className={`radar-canvas ${pick ? "picking" : ""}`} onPointerDown={onTap}
+        role="img" aria-label="Frame from your recording with the radar box" />
+      <label className="field">Frame <span className="muted small">{Math.floor(time / 60)}:{String(Math.floor(time % 60)).padStart(2, "0")}</span>
+        <input type="range" min={0} max={Math.max(1, video.duration - 0.1)} step={0.5} value={time} disabled={disabled}
+          onChange={(e) => setTime(+e.target.value)} />
+      </label>
+      <div className="form-grid">
+        <label className="field">Box width<input type="range" min={0.08} max={0.5} step={0.005} value={calib.rect.w} onChange={(e) => setRect("w", +e.target.value)} /></label>
+        <label className="field">Box height<input type="range" min={0.06} max={0.4} step={0.005} value={calib.rect.h} onChange={(e) => setRect("h", +e.target.value)} /></label>
+      </div>
+      <div className="row wrap">
+        <button className={`btn sm ${pick === "user" ? "primary" : ""}`} onClick={() => setPick(pick === "user" ? null : "user")}>
+          <i className="swatch" style={{ background: toHex(calib.user) }} />My team colour
+        </button>
+        <button className={`btn sm ${pick === "opp" ? "primary" : ""}`} onClick={() => setPick(pick === "opp" ? null : "opp")}>
+          <i className="swatch" style={{ background: toHex(calib.opp) }} />Opponent colour
+        </button>
+      </div>
+      <label className="field">Colour tolerance
+        <input type="range" min={20} max={140} step={5} value={calib.tol} onChange={(e) => setCalib({ ...calib, tol: +e.target.value })} />
+      </label>
+      <div className="row wrap">
+        <div className="seg sm" role="group" aria-label="Your attacking direction in the first half">
+          <button className={calib.attackRight ? "active" : ""} aria-pressed={calib.attackRight} onClick={() => setCalib({ ...calib, attackRight: true })}>1st half: attack →</button>
+          <button className={!calib.attackRight ? "active" : ""} aria-pressed={!calib.attackRight} onClick={() => setCalib({ ...calib, attackRight: false })}>← attack</button>
+        </div>
+        <label className="toggle">
+          <input type="checkbox" className="sr-only" checked={calib.swapAtHalf} onChange={(e) => setCalib({ ...calib, swapAtHalf: e.target.checked })} />
+          <span className="switch" aria-hidden="true" />Switch ends at half time
+        </label>
+      </div>
+      <p className={`small ${ok ? "ok-text" : "muted"}`} aria-live="polite">
+        {ok ? "Radar found: " : "On this frame: "}{found[0]} of your players, {found[1]} opponents{ok ? "" : ". Aim for about 11 each."}
+      </p>
+    </div>
+  );
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

@@ -8,14 +8,35 @@ eFootball has no public API, so no third-party app can log in to your Konami acc
 
 | Platform | How |
 |---|---|
+| Phone (main) | Record your screen with the phone's built-in recorder while you play, open the post-match **Stats**, **Player ratings** and **summary** screens, stop, then **Capture → Choose screen recording**. eFScore scans the video in the browser: still stats screens are kept for the AI reader, and the **radar** (mini-map) is read frame by frame for team movement. Nothing is uploaded. |
 | PC (Steam) | **Capture → Start screen share**. Pick the eFootball window. With *Auto-grab stats screens* on, eFScore keeps a frame each time a new page settles on screen (local motion detection, no API cost). You can also press *Grab frame now*. |
-| Mobile / console | Take screenshots of the same screens and upload them on **Capture**. |
+| Screenshots | Take screenshots of the same screens and upload them on **Capture**. |
 | Squad / account | **Capture → My squad / account**. Screenshot your Game Plan or player list to import your players. |
 | Anything | **Manual entry** to type a match by hand. |
 
 The screenshots are read by Claude vision (`claude-opus-5-5`, structured JSON output). You check and edit the result, then save.
 
 What eFootball shows per player (rating, goals, assists) is used as-is. Per-player passes, shots, tackles and the rest aren't shown by the game, so they are **estimated from team totals by position** and marked *est.* in grey italics.
+
+## Movement, heatmaps and momentum
+
+The eFootball radar draws every player as a coloured dot. On the first recording you set it up once (remembered after that):
+1. Scrub to a moment of gameplay and tap the radar to place the yellow box over it.
+2. Tap **My team colour** then one of your dots, and the same for the opponent. The setup shows how many dots it finds live (aim for about 11 each).
+3. Say which way you attack in the first half. Ends switch at half time by default.
+
+From that eFScore builds, per match: a Sofascore-style **attack momentum** chart, **heatmaps** for both teams, and a **territory** split (own / middle / final third). The home page sums every recorded match into a season heatmap. Dots have no names, so movement is per team, not per player. Frames where the radar is hidden (replays, menus) are skipped.
+
+## Charts
+
+- Match → **Analysis**: momentum, heatmap per team, territory, team profile radar (possession, shot share, shot and pass accuracy, ball winning, discipline), ratings bar chart.
+- Home: season trends (goals scored/conceded, possession and pass accuracy, team rating), win/draw/loss split, season heatmap.
+- Player: per-90 profile radar (season vs last match), goals and assists per match, rating form.
+- Squad: strength by line (avg OVR), depth warnings, players in form.
+
+## Install on your phone
+
+eFScore is a PWA. Open the site in Chrome (Android) and choose **Add to Home screen / Install app**, or in Safari (iPhone) **Share → Add to Home Screen**. It runs full screen and the app shell works offline.
 
 ## Rating model
 
@@ -52,7 +73,7 @@ Signed-in users can share their own cards to the community database from **Datab
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # rating, estimation, sync-merge and auto-grab tests
+npm test        # rating, sync-merge, auto-grab and radar tests
 npm run build
 ```
 
@@ -65,7 +86,8 @@ About 330 starter cards from ~35 clubs and 31 managers ship with the app (`src/d
 
 ## Roadmap
 
-- Head-to-head and season charts
+- Head-to-head view per opponent
+- Auto-detect radar position and team colours
 - Stats-screen classifier to skip menus and pause screens during auto-grab
 
 *Fan-made tool. Not affiliated with KONAMI or eFootball™.*

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Icon } from "../components/icons";
-import { Crest, Empty, Pitch, Pos, RatingBadge, StatBar, fmtDate, formationOf } from "../components/ui";
+import { BarList, HeatPitch, MomentumChart, RadarChart, ThirdsBar } from "../components/charts";
+import { Crest, Empty, Pitch, Pos, RatingBadge, StatBar, fmtDate, formationOf, shortName } from "../components/ui";
+import { ratingColor } from "../lib/rating";
 import { actions, useStore } from "../lib/store";
 import { PLAYER_STAT_LABELS, TEAM_STAT_LABELS, type Match, type MatchEvent, type PlayerMatch, type PlayerStats, type TeamStats } from "../lib/types";
 
-type Tab = "details" | "stats" | "lineups" | "players";
-const TAB_LABEL: Record<Tab, string> = { details: "Details", stats: "Statistics", lineups: "Lineups", players: "Player stats" };
+type Tab = "details" | "stats" | "analysis" | "lineups" | "players";
+const TAB_LABEL: Record<Tab, string> = { details: "Details", stats: "Statistics", analysis: "Analysis", lineups: "Lineups", players: "Player stats" };
 
 const GROUPS: { title: string; keys: (keyof TeamStats)[] }[] = [
   { title: "Match overview", keys: ["possession", "shots", "corners", "fouls"] },
@@ -102,6 +104,7 @@ export default function MatchPage() {
         <div id="match-tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === "details" && <Details m={m} />}
           {tab === "stats" && <Stats m={m} />}
+          {tab === "analysis" && <Analysis m={m} onPick={setPicked} />}
           {tab === "lineups" && (
             <>
               <div className="lineup-head">
@@ -155,6 +158,94 @@ function EventIcon({ e }: { e: MatchEvent }) {
     <span className={`tl-ico ${cls}`} role="img" aria-label={label}>
       <Icon name={e.type === "yellow" || e.type === "red" ? "card" : "ball"} size={15} />
     </span>
+  );
+}
+
+const share = (a: number, b: number) => (a + b > 0 ? a / (a + b) : 0.5);
+const ratio = (a: number, b: number) => (b > 0 ? Math.min(1, a / b) : 0);
+
+/** Each axis 0–1. Shares compare the two teams; ratios are the team's own accuracy. */
+function teamProfile(me: TeamStats, them: TeamStats): number[] {
+  return [
+    me.possession / 100,
+    share(me.shots, them.shots),
+    ratio(me.shotsOnTarget, me.shots),
+    ratio(me.successfulPasses, me.passes),
+    share(me.tackles + me.interceptions, them.tackles + them.interceptions),
+    1 - share(me.fouls, them.fouls),
+  ];
+}
+const PROFILE_AXES = ["Possession", "Shot share", "Shot accuracy", "Pass accuracy", "Ball winning", "Discipline"];
+
+function Analysis({ m, onPick }: { m: Match; onPick: (p: PlayerMatch) => void }) {
+  const opp = m.userSide === "home" ? "away" : "home";
+  const userName = m[m.userSide].name, oppName = m[opp].name;
+  const userColor = `var(--${m.userSide})`, oppColor = `var(--${opp})`;
+  const [heatSide, setHeatSide] = useState<"user" | "opp">("user");
+  const mine = m.players.filter((p) => p.side === m.userSide && p.minutes > 0).sort((a, b) => b.rating - a.rating);
+  const mv = m.movement;
+  return (
+    <div className="analysis">
+      <section className="a-block">
+        <h3>Attack momentum</h3>
+        {mv ? (
+          <>
+            <p className="muted small">Where the play was, read from the radar in your screen recording ({mv.samples} frames). Bars above the line: {userName} pushing forward.</p>
+            <MomentumChart mv={mv} userColor={userColor} oppColor={oppColor} userName={userName} oppName={oppName} />
+          </>
+        ) : (
+          <div className="unlock">
+            <Icon name="capture" size={22} />
+            <div>
+              <b>Unlock momentum and heatmaps</b>
+              <p className="muted small">Record your phone screen while you play, then upload the video on Capture. eFScore reads the radar to track how both teams moved.</p>
+              <Link className="btn sm primary" to="/capture">Upload a recording</Link>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {mv && (
+        <section className="a-block">
+          <div className="row-between">
+            <h3>Heatmap</h3>
+            <div className="seg sm" role="group" aria-label="Heatmap team">
+              <button className={heatSide === "user" ? "active" : ""} aria-pressed={heatSide === "user"} onClick={() => setHeatSide("user")}>{userName}</button>
+              <button className={heatSide === "opp" ? "active" : ""} aria-pressed={heatSide === "opp"} onClick={() => setHeatSide("opp")}>{oppName}</button>
+            </div>
+          </div>
+          <HeatPitch
+            cells={heatSide === "user" ? mv.heat.user : mv.heat.opp}
+            color={heatSide === "user" ? userColor : oppColor}
+            flip={heatSide === "opp"}
+            label={`Heatmap of ${heatSide === "user" ? userName : oppName} positions across the match`} />
+          <h3 className="mt">Territory · {userName}</h3>
+          <ThirdsBar thirds={mv.thirds} color={userColor} />
+        </section>
+      )}
+
+      <div className="a-grid">
+        <section className="a-block">
+          <h3>Team profile</h3>
+          <RadarChart axes={PROFILE_AXES}
+            label={`Team profile. ${PROFILE_AXES.map((a, i) => `${a}: ${userName} ${Math.round(teamProfile(m.stats[m.userSide], m.stats[opp])[i] * 100)}, ${oppName} ${Math.round(teamProfile(m.stats[opp], m.stats[m.userSide])[i] * 100)}`).join("; ")}`}
+            series={[
+              { name: userName, color: userColor, values: teamProfile(m.stats[m.userSide], m.stats[opp]) },
+              { name: oppName, color: oppColor, values: teamProfile(m.stats[opp], m.stats[m.userSide]), dashed: true },
+            ]} />
+        </section>
+        <section className="a-block">
+          <h3>Ratings · {userName}</h3>
+          <BarList max={10} format={(v) => v.toFixed(1)}
+            items={mine.map((p) => ({
+              key: p.name,
+              label: <button className="linkish" onClick={() => onPick(p)}><Pos p={p.position} /> {shortName(p.name)}</button>,
+              value: p.rating,
+              color: ratingColor(p.rating),
+            }))} />
+        </section>
+      </div>
+    </div>
   );
 }
 

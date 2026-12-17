@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { GroupedBars, HeatPitch, LineChart, ResultSplit, ThirdsBar } from "../components/charts";
 import { Icon } from "../components/icons";
 import { Crest, Empty, Pos, RatingBadge, fmtDay, fmtTime } from "../components/ui";
 import { demoMatch } from "../data/demo";
 import { actions, useStore } from "../lib/store";
-import type { Match, Position } from "../lib/types";
+import { HEAT_COLS, HEAT_ROWS, type Match, type Position } from "../lib/types";
 
 function userAvg(m: Match) {
   const mine = m.players.filter((p) => p.side === m.userSide && p.minutes > 0);
@@ -29,6 +31,77 @@ function topPlayers(matches: Match[]) {
         agg.set(p.name, a);
       }
   return [...agg.values()].map((a) => ({ ...a, avg: Math.round((a.sum / a.n) * 100) / 100 })).sort((a, b) => b.avg - a.avg).slice(0, 6);
+}
+
+type Trend = "goals" | "control" | "rating";
+const TREND_LABEL: Record<Trend, string> = { goals: "Goals", control: "Control", rating: "Rating" };
+
+/** Season trend charts, oldest match on the left. */
+function Trends({ matches }: { matches: Match[] }) {
+  const [view, setView] = useState<Trend>("goals");
+  const list = matches.slice(0, 15).reverse();
+  const opp = (m: Match) => (m.userSide === "home" ? "away" : "home");
+  const labels = list.map((m) => new Date(m.date).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+  const passAcc = (m: Match) => {
+    const t = m.stats[m.userSide];
+    return t.passes ? Math.round((t.successfulPasses / t.passes) * 100) : null;
+  };
+  return (
+    <section className="panel">
+      <div className="panel-h">
+        <h2>Season trends</h2>
+        <div className="seg sm" role="group" aria-label="Trend">
+          {(Object.keys(TREND_LABEL) as Trend[]).map((k) => (
+            <button key={k} className={view === k ? "active" : ""} aria-pressed={view === k} onClick={() => setView(k)}>{TREND_LABEL[k]}</button>
+          ))}
+        </div>
+      </div>
+      <div className="panel-b">
+        {view === "goals" && (
+          <GroupedBars labels={labels}
+            label={`Goals scored and conceded per match, oldest first: ${list.map((m) => `${m[m.userSide].score}-${m[opp(m)].score}`).join(", ")}`}
+            series={[
+              { name: "Scored", color: "var(--home)", values: list.map((m) => m[m.userSide].score) },
+              { name: "Conceded", color: "var(--away)", values: list.map((m) => m[opp(m)].score) },
+            ]} />
+        )}
+        {view === "control" && (
+          <LineChart labels={labels} min={0} max={100} suffix="%" ticks={[0, 25, 50, 75, 100]}
+            label="Possession and pass accuracy per match"
+            series={[
+              { name: "Possession", color: "var(--home)", values: list.map((m) => m.stats[m.userSide].possession) },
+              { name: "Pass accuracy", color: "var(--away)", values: list.map(passAcc) },
+            ]} />
+        )}
+        {view === "rating" && (
+          <LineChart labels={labels} min={4} max={10} ticks={[4, 6, 8, 10]}
+            label="Average team rating per match"
+            series={[{ name: "Team rating", color: "var(--home)", values: list.map((m) => +userAvg(m).toFixed(2)) }]} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Heat summed over every match that has radar data. */
+function SeasonHeat({ matches }: { matches: Match[] }) {
+  const withMv = matches.filter((m) => m.movement);
+  if (!withMv.length) return null;
+  const cells = new Array<number>(HEAT_COLS * HEAT_ROWS).fill(0);
+  const thirds: [number, number, number] = [0, 0, 0];
+  for (const m of withMv) {
+    m.movement!.heat.user.forEach((v, i) => (cells[i] += v));
+    m.movement!.thirds.forEach((v, i) => (thirds[i] += v / withMv.length));
+  }
+  return (
+    <section className="panel">
+      <div className="panel-h"><h3>Season heatmap</h3><span className="muted small">{withMv.length} recorded</span></div>
+      <div className="panel-b stack">
+        <HeatPitch cells={cells} color="var(--home)" label={`Your team's positions across ${withMv.length} recorded matches`} />
+        <ThirdsBar thirds={thirds} color="var(--home)" />
+      </div>
+    </section>
+  );
 }
 
 export default function Home() {
@@ -76,6 +149,8 @@ export default function Home() {
               <div className="kpi"><b>{avg ? avg.toFixed(2) : "–"}</b><span>Avg rating</span></div>
             </section>
 
+            <Trends matches={matches} />
+
             <section className="panel">
               <div className="panel-h"><h2>Matches</h2></div>
               {[...days.entries()].map(([day, list]) => (
@@ -94,8 +169,12 @@ export default function Home() {
                 <div className="form">
                   {form.map((r, i) => <span key={i} className={`form-${r}`} title={RESULT_WORD[r]}>{r}</span>)}
                 </div>
+                <div className="mt">
+                  <ResultSplit w={wins} d={matches.filter((m) => result(m) === "D").length} l={matches.filter((m) => result(m) === "L").length} />
+                </div>
               </div>
             </section>
+            <SeasonHeat matches={matches} />
             <section className="panel">
               <div className="panel-h"><h3>Top rated players</h3><span className="muted small">Avg</span></div>
               <ul className="mini">

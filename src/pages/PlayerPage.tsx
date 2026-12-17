@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import { GroupedBars, RadarChart } from "../components/charts";
 import { Icon } from "../components/icons";
 import { Crest, Empty, Pos, RatingBadge, fmtDate, initials } from "../components/ui";
 import { ratingColor } from "../lib/rating";
@@ -49,6 +50,26 @@ function RatingChart({ apps }: { apps: App[] }) {
   );
 }
 
+const PROFILE = ["Scoring", "Creating", "Shooting", "Passing", "Defending", "Involvement"];
+
+/** Per-90 profile, each axis scaled 0–1 against a strong-but-reachable ceiling. */
+function profile(apps: App[]): number[] {
+  const mins = Math.max(1, apps.reduce((s, a) => s + a.p.minutes, 0));
+  const per90 = (f: (p: PlayerMatch) => number) => (apps.reduce((s, a) => s + f(a.p), 0) / mins) * 90;
+  const passes = apps.reduce((s, a) => s + a.p.stats.passes, 0);
+  const acc = passes ? apps.reduce((s, a) => s + a.p.stats.accuratePasses, 0) / passes : 0;
+  const gk = apps[0].p.position === "GK";
+  const c = (v: number) => Math.max(0, Math.min(1, v));
+  return [
+    c(per90((p) => p.goals) / 1),
+    c(per90((p) => p.assists + p.stats.keyPasses) / 4),
+    c(gk ? per90((p) => p.stats.saves) / 6 : per90((p) => p.stats.shotsOnTarget) / 3),
+    c((acc - 0.6) / 0.35),
+    c(per90((p) => p.stats.tackles + p.stats.interceptions) / 8),
+    c(per90((p) => p.stats.passes) / 70),
+  ];
+}
+
 /** Season profile for one player across every tracked match. */
 export default function PlayerPage() {
   const name = decodeURIComponent(useParams().name ?? "");
@@ -63,6 +84,10 @@ export default function PlayerPage() {
   const keys = Object.keys(PLAYER_STAT_LABELS) as (keyof PlayerStats)[];
   const best = Math.max(...apps.map((x) => x.p.rating));
   const recent = apps.slice(0, 12).reverse();
+  const season = profile(apps);
+  const last = profile([apps[0]]);
+  const axes = apps[0].p.position === "GK" ? PROFILE.map((a) => (a === "Shooting" ? "Saves" : a)) : PROFILE;
+  const dayLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
   return (
     <div className="page">
@@ -92,6 +117,30 @@ export default function PlayerPage() {
             <div className="panel-h"><h2>Rating form</h2><span className="muted small">Last {recent.length}</span></div>
             <div className="panel-b"><RatingChart apps={recent} /></div>
           </section>
+          <div className="grid-2">
+            <section className="panel">
+              <div className="panel-h"><h2>Player profile</h2><span className="muted small">Per 90 min</span></div>
+              <div className="panel-b">
+                <RadarChart axes={axes}
+                  label={`Player profile per 90 minutes. ${axes.map((a, i) => `${a}: season ${Math.round(season[i] * 100)}, last match ${Math.round(last[i] * 100)}`).join("; ")}`}
+                  series={[
+                    { name: "Season", color: "var(--home)", values: season },
+                    ...(apps.length > 1 ? [{ name: "Last match", color: "var(--away)", values: last, dashed: true }] : []),
+                  ]} />
+              </div>
+            </section>
+            <section className="panel">
+              <div className="panel-h"><h2>Goal involvement</h2><span className="muted small">Last {recent.length}</span></div>
+              <div className="panel-b">
+                <GroupedBars labels={recent.map((a) => dayLabel(a.m.date))}
+                  label={`Goals and assists per match, oldest first: ${recent.map((a) => `${a.p.goals} goals ${a.p.assists} assists`).join("; ")}`}
+                  series={[
+                    { name: "Goals", color: "var(--home)", values: recent.map((a) => a.p.goals) },
+                    { name: "Assists", color: "var(--away)", values: recent.map((a) => a.p.assists) },
+                  ]} />
+              </div>
+            </section>
+          </div>
           <section className="panel">
             <div className="panel-h"><h2>Matches</h2></div>
             <ul className="mini">

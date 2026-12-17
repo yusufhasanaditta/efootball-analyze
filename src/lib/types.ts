@@ -138,7 +138,30 @@ export interface Match {
   players: PlayerMatch[];
   events: MatchEvent[];
   source: "vision" | "manual" | "demo";
+  /** Team movement read from the in-game radar of a screen recording. */
+  movement?: Movement;
   updatedAt?: string;
+}
+
+/** Heatmap grid size (pitch split into columns along its length, rows across). */
+export const HEAT_COLS = 12;
+export const HEAT_ROWS = 8;
+
+/**
+ * Positions are normalised so x = 0 is the user's own goal line and x = 1 the
+ * goal they attack; y = 0 is the left touchline (looking up-pitch).
+ */
+export interface Movement {
+  /** Radar frames read. */
+  samples: number;
+  /** Seconds of recording covered. */
+  seconds: number;
+  /** HEAT_COLS × HEAT_ROWS dot counts, row-major (index = row * HEAT_COLS + col). */
+  heat: { user: number[]; opp: number[] };
+  /** One point per time slice: where the play was. */
+  timeline: { t: number; userX: number; oppX: number }[];
+  /** Share of user-team dots in own / middle / attacking third. */
+  thirds: [number, number, number];
 }
 
 export const emptyTeamStats = (): TeamStats => ({
