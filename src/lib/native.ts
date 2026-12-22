@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { draftFromExtraction, finalizeDraft } from "./buildMatch";
 import { groupFrames } from "./frames";
 import { actions, getState, uid } from "./store";
-import { extractMatch, type ImageInput } from "./vision";
+import { NoDataError } from "./ocr";
+import { extractMatch } from "./reader";
+import type { ImageInput } from "./vision";
 
 /** Bridge to the Android ScreenCapture plugin (android/app/src/main/java/.../ScreenCapturePlugin.java). */
 interface CaptureStatus { running: boolean; pending: number; blackFrames: number }
@@ -27,13 +29,13 @@ export interface ImportResult { saved: number; skipped: number; error?: string }
  * Reads every frame the phone kept, one match per time group, and saves each match
  * with source "auto". Frames are deleted only after their group was read.
  */
-export async function importPending(apiKey: string): Promise<ImportResult> {
+export async function importPending(): Promise<ImportResult> {
   const { frames } = await ScreenCapture.getPending({ limit: 48 });
   const res: ImportResult = { saved: 0, skipped: 0 };
   for (const group of groupFrames(frames)) {
     const imgs: ImageInput[] = group.slice(-MAX_PER_MATCH).map((f) => ({ mediaType: "image/jpeg", data: f.data }));
     try {
-      const x = await extractMatch(apiKey, imgs);
+      const x = await extractMatch(imgs);
       if (x.homeTeam && x.awayTeam) {
         const draft = { ...draftFromExtraction(x, getState().profile.teamName), source: "auto" as const };
         draft.date = new Date(group[group.length - 1].time).toISOString();
@@ -42,6 +44,11 @@ export async function importPending(apiKey: string): Promise<ImportResult> {
       } else res.skipped++;
       await ScreenCapture.clear({ names: group.map((f) => f.name) });
     } catch (e) {
+      if (e instanceof NoDataError) { // not a stats screen: drop it so it can't block the queue
+        res.skipped++;
+        await ScreenCapture.clear({ names: group.map((f) => f.name) });
+        continue;
+      }
       res.error = e instanceof Error ? e.message : String(e);
       break; // keep the rest for the next try
     }
@@ -49,8 +56,8 @@ export async function importPending(apiKey: string): Promise<ImportResult> {
   return res;
 }
 
-/** Native capture state for the dashboard; imports kept frames once on open when a key is set. */
-export function useNativeCapture(apiKey: string) {
+/** Native capture state for the dashboard; reads kept frames once when the dashboard opens. */
+export function useNativeCapture() {
   const native = isNativeApp();
   const [status, setStatus] = useState<CaptureStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,24 +69,24 @@ export function useNativeCapture(apiKey: string) {
   }, [native]);
 
   const runImport = useCallback(async () => {
-    if (!native || !apiKey) return;
+    if (!native) return;
     setBusy(true);
-    try { setResult(await importPending(apiKey)); }
+    try { setResult(await importPending()); }
     catch (e) { setResult({ saved: 0, skipped: 0, error: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(false); await refresh(); }
-  }, [native, apiKey, refresh]);
+  }, [native, refresh]);
 
   useEffect(() => {
     if (!native) return;
     void (async () => {
       const s = await ScreenCapture.status();
       setStatus(s);
-      if (s.pending > 0 && apiKey && !tried.current) { tried.current = true; await runImport(); }
+      if (s.pending > 0 && !tried.current) { tried.current = true; await runImport(); }
     })();
     const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [native, apiKey, refresh, runImport]);
+  }, [native, refresh, runImport]);
 
   const start = async () => {
     try { setStatus(await ScreenCapture.start()); }

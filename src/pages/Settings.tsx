@@ -3,7 +3,8 @@ import { useLocation } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { getConfig, saveConfig, signIn, signOut, syncNow, useCloud } from "../lib/cloud";
 import { isNativeApp } from "../lib/native";
-import { actions, useStore } from "../lib/store";
+import { activeReader, READER_LABEL } from "../lib/reader";
+import { actions, useStore, type Reader } from "../lib/store";
 
 const RELEASES = "https://github.com/yusufhasanaditta/efootball-analyze/releases/latest";
 
@@ -21,7 +22,7 @@ function AppSection() {
             <p className="muted small">
               Start capture in the app, switch to eFootball and play. The app watches the screen in the background and keeps each
               stats, ratings or squad page when it settles. Next time you open the dashboard, it reads them into matches.
-              Frames stay on the phone until they are read, and only those frames go to the Anthropic API.
+              Frames stay on the phone until they are read, and they are read on the phone itself (or by the reader you pick below).
             </p>
           </div>
         </div>
@@ -29,7 +30,7 @@ function AppSection() {
           <ol className="steps small">
             <li>Download <b>eFScore.apk</b> from the latest release on your Android phone.</li>
             <li>Open it and allow installs from your browser when Android asks.</li>
-            <li>Open eFScore, add your API key here, then tap <b>Start capture</b> on the dashboard.</li>
+            <li>Open eFScore and tap <b>Start capture</b> on the dashboard. No key needed: the free reader works on the phone.</li>
           </ol>
         )}
         {!native && <div><a className="btn primary" href={RELEASES} target="_blank" rel="noopener noreferrer"><Icon name="download" size={16} />Download for Android</a></div>}
@@ -132,9 +133,69 @@ function CloudSection() {
   );
 }
 
+const READERS: Reader[] = ["ocr", "gemini", "claude"];
+
+function KeyForm({ id, label, placeholder, saved, onSave }: { id: string; label: string; placeholder: string; saved: string; onSave: (k: string) => void }) {
+  const [key, setKey] = useState(saved);
+  return (
+    <form className="row" onSubmit={(e) => { e.preventDefault(); onSave(key.trim()); }}>
+      <label className="sr-only" htmlFor={id}>{label}</label>
+      <input id={id} type="password" autoComplete="off" placeholder={placeholder} value={key} onChange={(e) => setKey(e.target.value)} style={{ flex: "1 1 240px" }} />
+      <button className="btn primary">Save</button>
+      {saved && <button type="button" className="btn danger" onClick={() => { setKey(""); onSave(""); }}>Remove</button>}
+    </form>
+  );
+}
+
+function ReaderSection({ onMsg }: { onMsg: (m: string) => void }) {
+  const st = useStore();
+  const active = activeReader(st);
+  return (
+    <section className="panel" id="reader">
+      <div className="panel-h"><h2><Icon name="bolt" size={18} /> Screen reading</h2><span className="chip blue">{READER_LABEL[active]}</span></div>
+      <div className="panel-b stack">
+        <div className="seg seg-wrap" role="group" aria-label="Screen reader">
+          {READERS.map((r) => (
+            <button key={r} className={st.reader === r ? "active" : ""} aria-pressed={st.reader === r} onClick={() => actions.setReader(r)}>{READER_LABEL[r]}</button>
+          ))}
+        </div>
+
+        {st.reader === "ocr" && (
+          <p className="muted small">
+            Reads screenshots with free text recognition that runs on this device. No key, no account, nothing is uploaded.
+            The first read downloads a 4 MB language file once. It reads the post-match Stats and Player ratings screens best; always check the draft before saving.
+          </p>
+        )}
+
+        {st.reader === "gemini" && (
+          <>
+            <p className="muted small">
+              More accurate, still free. Get your own key: open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>, sign in with Google,
+              tap <b>Create API key</b> and paste it here. No card needed. The free tier allows a few requests per minute, plenty for match screens.
+            </p>
+            <p className="notice small">Use only a key you created. Keys shared online are other people's accounts and get blocked. The key stays in this browser, is never synced or exported, and goes only to Google. On the free tier Google may use the screenshots to improve its models.</p>
+            <KeyForm id="geminikey" label="Gemini API key" placeholder="AIza..." saved={st.geminiKey} onSave={(k) => { actions.setGeminiKey(k); onMsg(k ? "Gemini key saved." : "Gemini key removed."); }} />
+            {!st.geminiKey && <p className="small muted">Until a key is saved the free on-device reader is used.</p>}
+          </>
+        )}
+
+        {st.reader === "claude" && (
+          <>
+            <p className="muted small">
+              Paid, most accurate. Create a key at console.anthropic.com. It stays in this browser, is never synced or exported, and goes only to api.anthropic.com. Each read costs a few cents.
+            </p>
+            <p className="notice small">Use this only on your own device and set a spend limit on the key in the Anthropic Console.</p>
+            <KeyForm id="apikey" label="Anthropic API key" placeholder="sk-ant-..." saved={st.apiKey} onSave={(k) => { actions.setApiKey(k); onMsg(k ? "Key saved." : "Key removed."); }} />
+            {!st.apiKey && <p className="small muted">Until a key is saved the free on-device reader is used.</p>}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function Settings() {
-  const { apiKey, theme } = useStore();
-  const [key, setKey] = useState(apiKey);
+  const { theme } = useStore();
   const [msg, setMsg] = useState("");
   const { hash } = useLocation();
   useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }); }, [hash]);
@@ -166,27 +227,12 @@ export default function Settings() {
           <AppSection />
           <CloudSection />
 
-          <section className="panel">
-            <div className="panel-h"><h2><Icon name="bolt" size={18} /> Screen reading (Anthropic API key)</h2>{apiKey && <span className="chip blue">Key saved</span>}</div>
-            <div className="panel-b stack">
-              <p className="muted small">
-                eFScore reads your eFootball screenshots with Claude vision. Create a key at console.anthropic.com and paste it here.
-                The key is saved only in this browser, is never synced or exported, and is sent only to api.anthropic.com. Each analysis costs a few cents on your account.
-              </p>
-              <p className="notice small">Use this only on your own device: anyone with access to this browser can read the key. Set a spend limit on the key in the Anthropic Console.</p>
-              <form className="row" onSubmit={(e) => { e.preventDefault(); actions.setApiKey(key); setMsg("Key saved."); }}>
-                <label className="sr-only" htmlFor="apikey">API key</label>
-                <input id="apikey" type="password" autoComplete="off" placeholder="sk-ant-..." value={key} onChange={(e) => setKey(e.target.value)} style={{ flex: "1 1 240px" }} />
-                <button className="btn primary">Save</button>
-                {apiKey && <button type="button" className="btn danger" onClick={() => { actions.setApiKey(""); setKey(""); setMsg("Key removed."); }}>Remove</button>}
-              </form>
-            </div>
-          </section>
+          <ReaderSection onMsg={setMsg} />
 
           <section className="panel">
             <div className="panel-h"><h2>Backup</h2></div>
             <div className="panel-b stack">
-              <p className="muted small">Download all matches, cards and your squad as a file, or restore one. The API key is not included.</p>
+              <p className="muted small">Download all matches, cards and your squad as a file, or restore one. Your keys are not included.</p>
               <div className="row">
                 <button className="btn" onClick={download}><Icon name="upload" size={16} style={{ transform: "rotate(180deg)" }} />Export backup</button>
                 <label className="btn"><Icon name="upload" size={16} />Import backup<input type="file" accept="application/json" hidden onChange={(e) => upload(e.target.files?.[0])} /></label>

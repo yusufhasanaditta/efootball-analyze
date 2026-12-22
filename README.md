@@ -14,7 +14,15 @@ eFootball has no public API, so no third-party app can log in to your Konami acc
 | Squad / account | **Capture → My squad / account**. Screenshot your Game Plan or player list to import your players. |
 | Anything | **Manual entry** to type a match by hand. |
 
-The screenshots are read by Claude vision (`claude-opus-5-5`, structured JSON output). You check and edit the result, then save.
+The screenshots are read by one of three readers, picked in **Settings → Screen reading**. You check and edit the result, then save.
+
+| Reader | Cost | Key | Where screenshots go |
+|---|---|---|---|
+| On this phone (default) | Free | None | Nowhere. Tesseract.js OCR runs in the browser (`src/lib/ocr.ts`), parsers in `src/lib/ocrParse.ts` |
+| Gemini | Free tier | Your own, from [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Google (`gemini-flash-latest`, JSON schema output) |
+| Claude | Paid | Your own, from console.anthropic.com | Anthropic (`claude-opus-5-5`, structured output) |
+
+The on-device reader reads the post-match **Stats** and **Player ratings** screens best. It cannot read per-player passes or shots that eFootball doesn't show. Use only keys you created yourself.
 
 What eFootball shows per player (rating, goals, assists) is used as-is. Per-player passes, shots, tackles and the rest aren't shown by the game, so they are **estimated from team totals by position** and marked *est.* in grey italics.
 
@@ -39,9 +47,9 @@ From that eFScore builds, per match: a Sofascore-style **attack momentum** chart
 The Android app (`android/`, Capacitor) adds what a web page cannot do: it watches the screen while you play.
 
 1. Download `eFScore.apk` from the [latest release](https://github.com/yusufhasanaditta/efootball-analyze/releases/latest) on your phone and install it (allow installs from your browser).
-2. Add your Anthropic API key in Settings, then tap **Start capture** on the dashboard and allow screen capture.
+2. Tap **Start capture** on the dashboard and allow screen capture.
 3. Switch to eFootball and play. At full time open **Stats** and **Player ratings**. A foreground service samples the screen once a second and keeps a JPEG each time the picture settles after motion (`CaptureService.java`). Gameplay never holds still, so it keeps menus and stats pages.
-4. Open the dashboard. Kept frames are grouped by time (one group per match), read with Claude and saved as matches with source `auto`. Frames are deleted after they are read.
+4. Open the dashboard. Kept frames are grouped by time (one group per match), read with the reader chosen in Settings (free on-device OCR by default) and saved as matches with source `auto`. Frames are deleted after they are read.
 
 Frames stay in the app's private storage until they are read. If the game blocks capture (`FLAG_SECURE`), frames are black; the app says so and the screen-recording upload on Capture still works.
 
@@ -83,7 +91,8 @@ Signed-in users can share their own cards to the community database from **Datab
 ## Privacy
 
 - The anon key is public by design. Row-level security limits each account to its own rows.
-- Your Anthropic API key stays in your browser. It is never synced or exported and is sent only to `api.anthropic.com`. Use your own device and set a spend limit on the key.
+- The default reader runs on the device: screenshots are not uploaded.
+- Gemini and Anthropic keys stay in your browser. They are never synced or exported and are sent only to Google or `api.anthropic.com`. Use your own device and set a spend limit on a paid key.
 
 ## Develop
 

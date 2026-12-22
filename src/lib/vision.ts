@@ -122,11 +122,72 @@ async function extract<S extends z.ZodType>(apiKey: string, images: ImageInput[]
   return parsed.data;
 }
 
-export const extractMatch = (apiKey: string, images: ImageInput[]) =>
+export const claudeMatch = (apiKey: string, images: ImageInput[]) =>
   extract(apiKey, images, MATCH_PROMPT, MatchExtractionSchema);
 
-export const extractSquad = (apiKey: string, images: ImageInput[]) =>
+export const claudeSquad = (apiKey: string, images: ImageInput[]) =>
   extract(apiKey, images, SQUAD_PROMPT, SquadExtractionSchema);
+
+// ---------- Google Gemini (free tier, user's own key from aistudio.google.com) ----------
+const GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"];
+
+function jsonSchemaFor(schema: z.ZodType) {
+  const js = z.toJSONSchema(schema) as Record<string, unknown>;
+  delete js.$schema;
+  return js;
+}
+
+async function extractGemini<S extends z.ZodType>(apiKey: string, images: ImageInput[], prompt: string, schema: S): Promise<z.infer<S>> {
+  if (!apiKey) throw new Error("Add your free Gemini key in Settings first.");
+  if (images.length === 0) throw new Error("Add at least one screenshot.");
+  const body = JSON.stringify({
+    contents: [{
+      role: "user",
+      parts: [
+        ...images.map((img) => ({ inline_data: { mime_type: img.mediaType, data: img.data } })),
+        { text: prompt },
+      ],
+    }],
+    generationConfig: { responseMimeType: "application/json", responseJsonSchema: jsonSchemaFor(schema), temperature: 0 },
+  });
+
+  let lastErr = "";
+  for (const model of GEMINI_MODELS) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body,
+    });
+    if (res.status === 404) { lastErr = `Model ${model} not found`; continue; }
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      const msg = await res.text();
+      if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(msg)) throw new Error("Gemini rejected the key. Check it in Settings.");
+      throw new Error(`Gemini error ${res.status}. Try fewer or clearer screenshots.`);
+    }
+    if (res.status === 429) throw new Error("Gemini free limit reached for now. Wait a minute, or switch to the free on-device reader in Settings.");
+    if (!res.ok) throw new Error(`Gemini error ${res.status}. Try again in a moment.`);
+    const data = await res.json() as {
+      candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+      promptFeedback?: { blockReason?: string };
+    };
+    if (data.promptFeedback?.blockReason) throw new Error("Gemini declined to read these images.");
+    const cand = data.candidates?.[0];
+    if (cand?.finishReason === "MAX_TOKENS") throw new Error("Response was cut off. Try fewer screenshots at once.");
+    const text = cand?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    let json: unknown;
+    try { json = JSON.parse(text); } catch { throw new Error("Could not parse Gemini's answer. Try clearer screenshots."); }
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) throw new Error("Could not parse the extracted data. Try clearer screenshots.");
+    return parsed.data;
+  }
+  throw new Error(lastErr || "No Gemini model available.");
+}
+
+export const geminiMatch = (apiKey: string, images: ImageInput[]) =>
+  extractGemini(apiKey, images, MATCH_PROMPT, MatchExtractionSchema);
+
+export const geminiSquad = (apiKey: string, images: ImageInput[]) =>
+  extractGemini(apiKey, images, SQUAD_PROMPT, SquadExtractionSchema);
 
 /** Shrink big screenshots before upload: cheaper and faster, still readable. */
 export async function toImageInput(src: Blob | HTMLCanvasElement, maxSide = 1600): Promise<ImageInput> {

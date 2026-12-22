@@ -1,15 +1,12 @@
-import { Link } from "react-router-dom";
 import { useNativeCapture } from "../lib/native";
-import { useStore } from "../lib/store";
 import { Icon } from "./icons";
 
 /**
  * Android app only: start or stop background capture, and see what it kept.
- * Opening the dashboard reads kept frames into matches when an API key is set.
+ * Opening the dashboard reads kept frames into matches with the reader chosen in Settings (free on-device by default).
  */
 export function AutoCaptureCard() {
-  const { apiKey } = useStore();
-  const cap = useNativeCapture(apiKey);
+  const cap = useNativeCapture();
   if (!cap.native || !cap.status) return null;
   const { running, pending, blackFrames } = cap.status;
 
@@ -33,23 +30,19 @@ export function AutoCaptureCard() {
         <div className="autocap-foot small">
           {cap.busy ? <span>Reading {pending} kept {pending === 1 ? "screen" : "screens"}…</span>
             : pending > 0 ? (
-              apiKey ? (
-                <>
-                  <span>{pending} {pending === 1 ? "screen" : "screens"} waiting</span>
-                  <span className="row">
-                    <button className="btn sm primary" onClick={cap.runImport}>Read now</button>
-                    <button className="btn sm ghost" onClick={cap.discard}>Discard</button>
-                  </span>
-                </>
-              ) : (
-                <span>{pending} {pending === 1 ? "screen" : "screens"} waiting. <Link to="/settings">Add your API key</Link> to read them.</span>
-              )
+              <>
+                <span>{pending} {pending === 1 ? "screen" : "screens"} waiting</span>
+                <span className="row">
+                  <button className="btn sm primary" onClick={cap.runImport}>Read now</button>
+                  <button className="btn sm ghost" onClick={cap.discard}>Discard</button>
+                </span>
+              </>
             ) : null}
           {cap.result && !cap.busy && (
             <span className={cap.result.error ? "error" : ""}>
               {cap.result.error
                 ? `Could not read the screens: ${cap.result.error}`
-                : `${cap.result.saved} ${cap.result.saved === 1 ? "match" : "matches"} added${cap.result.skipped ? `, ${cap.result.skipped} skipped (no score found)` : ""}.`}
+                : `${cap.result.saved} ${cap.result.saved === 1 ? "match" : "matches"} added${cap.result.skipped ? `, ${cap.result.skipped} skipped (no stats found)` : ""}.`}
             </span>
           )}
           {blackFrames > 3 && <span className="muted">Some frames came out black. The game may block screen capture on this phone; use the screen recorder instead.</span>}

@@ -14,12 +14,16 @@ const KEYS = {
   deleted: "efs.deleted",
   community: "efs.community",
   apiKey: "efs.apiKey",
+  geminiKey: "efs.geminiKey",
+  reader: "efs.reader",
   theme: "efs.theme",
 } as const;
 
 export type Kind = "match" | "card" | "manager" | "profile";
 export interface Tombstone { kind: Kind; id: string; updatedAt: string }
 export type Theme = "light" | "dark";
+/** How screenshots are read: on-device OCR (free, default), Google Gemini (free key) or Claude (paid key). */
+export type Reader = "ocr" | "gemini" | "claude";
 
 export interface State {
   matches: Match[];
@@ -29,6 +33,8 @@ export interface State {
   deleted: Tombstone[];
   community: PlayerCard[]; // cached cloud community cards (read-only)
   apiKey: string;
+  geminiKey: string;
+  reader: Reader;
   theme: Theme;
 }
 
@@ -51,6 +57,8 @@ let state: State = {
   deleted: read(KEYS.deleted, []),
   community: read(KEYS.community, []),
   apiKey: localStorage.getItem(KEYS.apiKey) ?? "",
+  geminiKey: localStorage.getItem(KEYS.geminiKey) ?? "",
+  reader: (localStorage.getItem(KEYS.reader) as Reader | null) ?? "ocr",
   theme: (localStorage.getItem(KEYS.theme) as Theme | null) ?? (prefersDark ? "dark" : "light"),
 };
 
@@ -59,7 +67,7 @@ const listeners = new Set<() => void>();
 const dataListeners = new Set<() => void>();
 
 function persist<K extends keyof State>(key: K, value: State[K]) {
-  if (key === "apiKey" || key === "theme") localStorage.setItem(KEYS[key], value as string);
+  if (key === "apiKey" || key === "geminiKey" || key === "reader" || key === "theme") localStorage.setItem(KEYS[key], value as string);
   else localStorage.setItem(KEYS[key], JSON.stringify(value));
 }
 
@@ -146,6 +154,12 @@ export const actions = {
   },
   setApiKey(k: string) {
     set({ apiKey: k.trim() }, false);
+  },
+  setGeminiKey(k: string) {
+    set({ geminiKey: k.trim() }, false);
+  },
+  setReader(r: Reader) {
+    set({ reader: r }, false);
   },
   setTheme(t: Theme) {
     set({ theme: t }, false);

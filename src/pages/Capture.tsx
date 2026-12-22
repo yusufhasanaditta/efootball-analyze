@@ -11,7 +11,8 @@ import { frameToCanvas, loadVideo, releaseVideo, scanVideo, seek } from "../lib/
 import { FORMATION_NAMES } from "../lib/dreamteam";
 import { actions, allManagers, allPlayers, getState, uid, useStore } from "../lib/store";
 import type { Manager, Movement, Position, TeamPlaystyle } from "../lib/types";
-import { extractMatch, extractSquad, toImageInput, type ImageInput, type SquadExtraction } from "../lib/vision";
+import { activeReader, extractMatch, extractSquad, READER_LABEL } from "../lib/reader";
+import { toImageInput, type ImageInput, type SquadExtraction } from "../lib/vision";
 
 type Mode = "match" | "squad";
 interface Shot { id: string; img: ImageInput; source: "Auto" | "Manual" | "Upload" | "Video" }
@@ -20,7 +21,10 @@ const MAX_SHOTS = 8;
 const SAMPLE_MS = 600;
 
 export default function Capture() {
-  const { apiKey, profile } = useStore();
+  const store = useStore();
+  const { profile } = store;
+  const reader = activeReader(store);
+  const [progress, setProgress] = useState("");
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const mode: Mode = params.get("mode") === "squad" ? "squad" : "match";
@@ -157,19 +161,21 @@ export default function Capture() {
     setBusy(true);
     setError("");
     setSquad(null);
+    setProgress("");
     try {
       const imgs = shots.map((s) => s.img);
       if (mode === "match") {
-        const x = await extractMatch(apiKey, imgs);
+        const x = await extractMatch(imgs, setProgress);
         const draft = draftFromExtraction(x, profile.teamName);
         nav("/match/new", { state: { draft: movement ? { ...draft, movement } : draft } });
       } else {
-        setSquad(await extractSquad(apiKey, imgs));
+        setSquad(await extractSquad(imgs, setProgress));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setProgress("");
     }
   }
 
@@ -234,11 +240,14 @@ export default function Capture() {
         </div>
       </div>
 
-      {!apiKey && (
-        <p className="notice">
-          <span>Reading screenshots needs your Anthropic API key. <Link to="/settings">Add it in Settings</Link>, or <Link to="/match/new">enter a match by hand</Link>.</span>
-        </p>
-      )}
+      <p className="notice">
+        <span>
+          Reader: <b>{READER_LABEL[reader]}</b>.{" "}
+          {reader === "ocr"
+            ? <>Free and private, screenshots stay on this device. Check the draft before saving; <Link to="/settings">a free Gemini key</Link> reads more accurately.</>
+            : <>Screenshots are sent to {reader === "gemini" ? "Google" : "Anthropic"} with your own key. <Link to="/settings">Change in Settings</Link>.</>}
+        </span>
+      </p>
 
       {mode === "match" && <AutoCaptureCard />}
 
@@ -288,7 +297,7 @@ export default function Capture() {
                   {movement && (
                     <p className="notice ok">
                       <span>Movement data ready ({movement.samples} radar frames). It is saved with the match.
-                        {!apiKey && <> No API key? <button className="linkish" onClick={() => nav("/match/new", { state: { draft: { ...emptyDraft(profile.teamName), movement } } })}>Enter the stats by hand</button> and keep the heatmap.</>}
+                        {" "}No stats screen? <button className="linkish" onClick={() => nav("/match/new", { state: { draft: { ...emptyDraft(profile.teamName), movement } } })}>Enter the stats by hand</button> and keep the heatmap.
                       </span>
                     </p>
                   )}
@@ -369,9 +378,9 @@ export default function Capture() {
                     </figure>
                   ))}
                 </div>
-                <button className="btn primary wide" onClick={analyze} disabled={busy || !apiKey}>
+                <button className="btn primary wide" onClick={analyze} disabled={busy}>
                   <Icon name="bolt" size={16} />
-                  {busy ? "Reading screen…" : mode === "match" ? "Analyze match" : "Analyze squad"}
+                  {busy ? (progress || "Reading screen…") : mode === "match" ? "Analyze match" : "Analyze squad"}
                 </button>
               </div>
             </section>
